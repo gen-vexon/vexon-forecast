@@ -11,6 +11,16 @@
   const LEGACY_SAMPLE_NAME_HASH = 0x29c3e8cc;
   const LEGACY_SAMPLE_MARKET_HASH = 0x895a1fab;
   const LEGACY_SAMPLE_COMBO_HASH = 0xd2bf4dfc;
+  const LEGACY_V2_FIELD_HASHES = new Set([
+    0xa6275ec3, 0x6a1d6b5b, 0x550d7b08, 0x2f6274af, 0x7ce89df9, 0xa3938e15, 0x1452796, 0x192f85cf,
+    0x89723ffd, 0xb3d26b8b, 0x40584b2d, 0x424c42f2, 0xb60c0ac4, 0xfa3e718, 0x2fa814, 0x38873a24,
+    0xf708cdd9, 0x48b92f9, 0x6cc95845, 0x19e41ecc, 0x81d14af9, 0x642cb238, 0xa8b41b71, 0x8f3157d3,
+    0x8afd09f, 0x226f91a9, 0xa7bf5cd0, 0xa7fd0b00, 0xd3e945e8, 0xb5285512, 0x6ecfdd35, 0xf120d1d5,
+    0xcf540fb4, 0x4720e1f4, 0xdf93d4a, 0x171b2b29, 0x3b47e928, 0x270d271a, 0xd4d522a7, 0x5cdc4708,
+    0xf4a502d0, 0x57bb3648, 0x461e9da6, 0xee40ed59, 0xbd623556, 0x1f616375, 0x54efad90, 0xe8d8f3ff,
+    0xb3e1ca8d, 0x1a48599e, 0xbc167356, 0x7ac403f9, 0xdd0d809c, 0xe96d88e4, 0xaf6e9244, 0xcefbdd9c,
+    0x15ebaec5, 0x21a54b, 0xda84a563, 0x12fac0, 0xace1d91c, 0x17778975, 0x9cff1975
+  ]);
 
   function fnv1aHash(str) {
     let h = 0x811c9dc5;
@@ -151,54 +161,54 @@
           ].join('|'));
 
           const defaults = Engine.getDefaultInputs();
+          const isLegacySampleNumbers = (comboH === LEGACY_SAMPLE_COMBO_HASH);
+          const mergedInputs = { ...defaults };
 
-          if (comboH === LEGACY_SAMPLE_COMBO_HASH) {
-            // 旧サンプルの数値が未変更の場合は初期化し、利用者が独自に入力したサービス名のみ保持
-            if (nameH !== LEGACY_SAMPLE_NAME_HASH && typeof inp.serviceName === 'string' && inp.serviceName.trim() !== '') {
-              defaults.serviceName = inp.serviceName.trim();
-            }
-            state.inputs = defaults;
-            state.manualOverrides = {};
-          } else {
-            // 利用者が数値を入力・変更していた場合は入力値・手動調整・費用設定を保持
-            const mergedInputs = { ...defaults };
-            for (const k of Object.keys(defaults)) {
-              if (Object.prototype.hasOwnProperty.call(inp, k)) {
+          for (const k of Object.keys(defaults)) {
+            if (!Object.prototype.hasOwnProperty.call(inp, k)) continue;
+            if (isLegacySampleNumbers) {
+              // 主要12数値が旧サンプルのままでも、サービス特性・類似実績・独自名等の変更項目は引き継ぐ
+              if (!LEGACY_V2_FIELD_HASHES.has(fnv1aHash(k + '=' + JSON.stringify(inp[k])))) {
                 mergedInputs[k] = inp[k];
               }
+            } else {
+              mergedInputs[k] = inp[k];
             }
-            if (!Array.isArray(mergedInputs.channels)) {
-              mergedInputs.channels = defaults.channels;
-            }
-            if (nameH === LEGACY_SAMPLE_NAME_HASH) {
-              mergedInputs.serviceName = '';
-              if (mktH === LEGACY_SAMPLE_MARKET_HASH) {
-                mergedInputs.totalMarketSize = null;
-              }
-            }
-            state.inputs = mergedInputs;
+          }
 
-            if (parsed.costSettings && typeof parsed.costSettings === 'object') {
-              for (const ck of [
-                'initialInvestment',
-                'monthlyFixedCost',
-                'monthlyVariableCost',
-                'monthlyMarketingCost',
-                'includeAdBudgetInCost',
-                'targetPaybackMonths',
-                'targetAnnualRevenue'
-              ]) {
-                if (Object.prototype.hasOwnProperty.call(parsed.costSettings, ck)) {
-                  state.inputs[ck] = parsed.costSettings[ck];
-                }
+          if (!Array.isArray(mergedInputs.channels)) {
+            mergedInputs.channels = defaults.channels;
+          }
+          if (!isLegacySampleNumbers && nameH === LEGACY_SAMPLE_NAME_HASH) {
+            mergedInputs.serviceName = '';
+            if (mktH === LEGACY_SAMPLE_MARKET_HASH) {
+              mergedInputs.totalMarketSize = null;
+            }
+          }
+          state.inputs = mergedInputs;
+
+          if (parsed.costSettings && typeof parsed.costSettings === 'object') {
+            for (const ck of [
+              'initialInvestment',
+              'monthlyFixedCost',
+              'monthlyVariableCost',
+              'monthlyMarketingCost',
+              'includeAdBudgetInCost',
+              'targetPaybackMonths',
+              'targetAnnualRevenue'
+            ]) {
+              if (!Object.prototype.hasOwnProperty.call(parsed.costSettings, ck)) continue;
+              if (isLegacySampleNumbers && LEGACY_V2_FIELD_HASHES.has(fnv1aHash(ck + '=' + JSON.stringify(parsed.costSettings[ck])))) {
+                continue;
               }
+              state.inputs[ck] = parsed.costSettings[ck];
             }
-            if (parsed.manualOverrides && typeof parsed.manualOverrides === 'object') {
-              state.manualOverrides = parsed.manualOverrides;
-            }
-            if (parsed.ui && typeof parsed.ui === 'object') {
-              state.ui = { ...state.ui, ...parsed.ui };
-            }
+          }
+          if (parsed.manualOverrides && typeof parsed.manualOverrides === 'object') {
+            state.manualOverrides = parsed.manualOverrides;
+          }
+          if (parsed.ui && typeof parsed.ui === 'object') {
+            state.ui = { ...state.ui, ...parsed.ui };
           }
           return;
         }
@@ -350,7 +360,7 @@
       blocks.push(`
         <div class="conditional-subpanel">
           <h4>既存顧客への追加販売</h4>
-          <span class="field-hint">カテゴリCの「適合既存顧客数（現在: ${isNum(fit) ? fmtInt(fit) + '件' : isNum(tot) ? '未入力・取引顧客' + fmtInt(tot) + '件から推定' : '未入力'}）」を対象母数として、リリース初期に集中する導入曲線で計算します。</span>
+          <span class="field-hint">カテゴリCの「適合既存顧客数（現在: ${isNum(fit) ? fmtInt(fit) + '件' : isNum(tot) ? '未入力・取引顧客' + fmtInt(tot) + '件から推定' : '未入力'}）」を対象母数として、リリース初期に集中する導入曲線で計算します（事前問い合わせ・購入意向・テスト導入に計上済みの顧客は除いて入力してください）。</span>
         </div>
       `);
     }

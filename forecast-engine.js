@@ -571,7 +571,7 @@
         : '事前問い合わせ・購入意向・テスト導入が未入力（または0件）のため0件としています。',
       benchmarkIds: ['fpp3_new_product', 'hypothesis_prelaunch_pipeline'],
       formula: `テスト導入×50% + 購入意向×35% + 事前問合せ×15%（標準シナリオ）`,
-      assumptions: '販売開始後1〜4か月目（リードタイム考慮後）に初動集中型で順次有料契約化する想定。3項目に同一顧客を重複入力しない前提。'
+      assumptions: '販売開始後1〜4か月目（リードタイム考慮後）に初動集中型で順次有料契約化する想定。事前3項目および既存顧客追加販売の対象母数に同一顧客を重複入力しない前提。'
     };
 
     // --------------------------------------------------
@@ -1077,9 +1077,9 @@
 
     const price = Math.max(0, Number(inputs.monthlyPrice) || 0);
 
-    // 市場規模上限と占有率分母
-    const totalMarket = isNum(inputs.totalMarketSize) && inputs.totalMarketSize > 0 ? inputs.totalMarketSize : null;
-    const targetMarket = isNum(inputs.targetMarketSize) && inputs.targetMarketSize > 0 ? inputs.targetMarketSize : null;
+    // 市場規模上限と占有率分母（未入力 null と 0件を明確に区別）
+    const totalMarket = isNum(inputs.totalMarketSize) ? Math.max(0, inputs.totalMarketSize) : null;
+    const targetMarket = isNum(inputs.targetMarketSize) ? Math.max(0, inputs.targetMarketSize) : null;
     const marketCeiling = totalMarket !== null && targetMarket !== null
       ? Math.min(totalMarket, targetMarket)
       : (targetMarket ?? totalMarket ?? Infinity);
@@ -1194,8 +1194,12 @@
       // 立ち上がり（初月〜2か月目は営業・代理店の習熟で0.8〜0.9倍）＋ 年間推移率（線形、指数爆発なし）＋ 市場飽和減衰
       const rampFactor = t === 0 ? 0.85 : t === 1 ? 0.93 : 1.0;
       const trendFactor = clamp(1 + (scParams.annualAcquisitionTrend / 100) * (t / 12), 0.15, 3.0);
-      const saturationRatio = marketCeiling < Infinity ? clamp(prevActive / marketCeiling, 0, 1) : 0;
-      const saturationDamping = marketCeiling < Infinity ? Math.pow(Math.max(0, 1 - saturationRatio), 0.65) : 1.0;
+      const saturationRatio = marketCeiling < Infinity
+        ? (marketCeiling > 0 ? clamp(prevActive / marketCeiling, 0, 1) : 1)
+        : 0;
+      const saturationDamping = marketCeiling < Infinity
+        ? (marketCeiling > 0 ? Math.pow(Math.max(0, 1 - saturationRatio), 0.65) : 0)
+        : 1.0;
 
       // リスト枯渇チェック（営業リスト・メールリスト）
       const remDirectList = Math.max(0, salesListCap - cumDirectWins);
@@ -1273,7 +1277,9 @@
       const mrr = active * price;
       const arr = mrr * 12;
       cumulativeRevenue += mrr;
-      const share = shareDenominator !== null ? clamp((active / shareDenominator) * 100, 0, 100) : null;
+      const share = shareDenominator !== null
+        ? (shareDenominator > 0 ? clamp((active / shareDenominator) * 100, 0, 100) : 0)
+        : null;
 
       months.push({
         index: t + 1,
@@ -1333,22 +1339,26 @@
    * 費用・収支・投資回収分析を付加する（売上予測値には一切影響を与えない後段処理）
    */
   function computeFinancialsAndPayback(inputs, scenarioRevenueResults) {
+    // Web広告予算との二重計上防止：Web広告チャネルが選択されており、かつ「広告予算を費用に含める」がONのときのみ自動加算
+    const channels = Array.isArray(inputs.channels) ? inputs.channels : [];
+    const hasLinkedAdBudget =
+      channels.includes('web_ads') &&
+      inputs.includeAdBudgetInCost !== false &&
+      isNum(inputs.monthlyAdBudget);
+
     const hasCostInput =
       isNum(inputs.initialInvestment) ||
       isNum(inputs.monthlyFixedCost) ||
       isNum(inputs.monthlyVariableCost) ||
-      isNum(inputs.monthlyMarketingCost);
+      isNum(inputs.monthlyMarketingCost) ||
+      hasLinkedAdBudget;
 
     const initialInvestment = isNum(inputs.initialInvestment) ? Math.max(0, inputs.initialInvestment) : 0;
     const fixedCost = isNum(inputs.monthlyFixedCost) ? Math.max(0, inputs.monthlyFixedCost) : 0;
     const variableCost = isNum(inputs.monthlyVariableCost) ? Math.max(0, inputs.monthlyVariableCost) : 0;
     const otherMktCost = isNum(inputs.monthlyMarketingCost) ? Math.max(0, inputs.monthlyMarketingCost) : 0;
 
-    // Web広告予算との二重計上防止：Web広告チャネルが選択されており、かつ「広告予算を費用に含める」がONのときのみ自動加算
-    const channels = Array.isArray(inputs.channels) ? inputs.channels : [];
-    const adBudget = (channels.includes('web_ads') && inputs.includeAdBudgetInCost !== false && isNum(inputs.monthlyAdBudget))
-      ? Math.max(0, inputs.monthlyAdBudget)
-      : 0;
+    const adBudget = hasLinkedAdBudget ? Math.max(0, inputs.monthlyAdBudget) : 0;
     const totalMonthlyMarketingCost = otherMktCost + adBudget;
 
     const hasPrice = isNum(inputs.monthlyPrice);
