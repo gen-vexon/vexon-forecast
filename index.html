@@ -4,271 +4,701 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Subscription Forecast</title>
-    <style>
-        * {
-            box-sizing: border-box
-        }
-
-        body {
-            margin: 0;
-            background: #f5f6f8;
-            color: #202936;
-            font: 14px/1.6 system-ui, sans-serif
-        }
-
-        main {
-            max-width: 1280px;
-            margin: auto;
-            padding: 28px
-        }
-
-        h1 {
-            font-size: 26px;
-            letter-spacing: -.04em;
-            margin: 0
-        }
-
-        h2 {
-            font-size: 16px;
-            margin: 0 0 16px
-        }
-
-        p {
-            margin: 8px 0;
-            color: #667085
-        }
-
-        section {
-            background: white;
-            border: 1px solid #e1e5eb;
-            border-radius: 10px;
-            padding: 20px;
-            margin: 18px 0
-        }
-
-        .fields {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-            gap: 14px
-        }
-
-        label {
-            display: block;
-            font-size: 12px;
-            color: #526071
-        }
-
-        input,
-        select,
-        button {
-            font: inherit;
-            border: 1px solid #ccd3dc;
-            border-radius: 6px;
-            padding: 9px;
-            background: white;
-            color: inherit
-        }
-
-        input,
-        select {
-            width: 100%;
-            margin-top: 5px
-        }
-
-        button {
-            cursor: pointer
-        }
-
-        button.primary {
-            background: #25364b;
-            color: white;
-            border-color: #25364b
-        }
-
-        button:hover {
-            opacity: .85
-        }
-
-        header,
-        .toolbar {
-            display: flex;
-            gap: 12px;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap
-        }
-
-        .scenarios {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 14px
-        }
-
-        .scenario {
-            border: 1px solid #e1e5eb;
-            border-top: 3px solid var(--c);
-            padding: 16px;
-            border-radius: 7px
-        }
-
-        .scenario h3 {
-            margin: 0 0 10px;
-            font-size: 15px
-        }
-
-        .scenario label {
-            margin: 8px 0
-        }
-
-        .scroll {
-            overflow: auto
-        }
-
-        table {
-            border-collapse: collapse;
-            width: 100%;
-            white-space: nowrap;
-            font-variant-numeric: tabular-nums
-        }
-
-        th,
-        td {
-            padding: 10px 12px;
-            text-align: right;
-            border-bottom: 1px solid #e9edf1
-        }
-
-        th {
-            background: #f6f8fa;
-            font-size: 12px
-        }
-
-        th:first-child,
-        td:first-child {
-            text-align: left
-        }
-
-        svg {
-            width: 100%;
-            height: auto;
-            display: block
-        }
-
-        .legend {
-            display: flex;
-            gap: 20px;
-            flex-wrap: wrap;
-            font-size: 12px
-        }
-
-        .dot {
-            display: inline-block;
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            margin-right: 6px
-        }
-
-        .note {
-            font-size: 12px
-        }
-
-        .chart-select {
-            width: auto;
-            margin: 0
-        }
-
-        @media(max-width:700px) {
-            main {
-                padding: 12px
-            }
-
-            .scenarios {
-                grid-template-columns: 1fr
-            }
-
-            section {
-                padding: 14px
-            }
-        }
-    </style>
+    <title>vexon-forecast｜サブスクリプションサービス売上予測支援ツール</title>
+    <link rel="stylesheet" href="./style.css">
 </head>
 
 <body>
-    <main>
-        <header>
+    <div class="app-shell">
+        <header class="app-header">
             <div>
-                <h1>Subscription Forecast</h1>
-                <p>月額サブスクリプション 売上予測</p>
+                <div class="brand-title">
+                    <h1>vexon-forecast</h1>
+                    <span class="brand-tag">新規サブスクリプション売上予測支援</span>
+                </div>
+                <p class="brand-sub">事業の実態・顧客基盤・公開統計から予測条件と根拠を提案し、36か月×3シナリオを試算します（外部送信なし・ブラウザ内保存）</p>
             </div>
-            <div><button id="reset">初期値に戻す</button> <button class="primary" id="csv">CSVダウンロード</button></div>
+            <div class="header-actions">
+                <button type="button" id="btn-blank">白紙から入力</button>
+                <button type="button" id="btn-reset-sample">初期サンプルに戻す</button>
+                <button type="button" id="btn-csv-conditions">予測条件CSV</button>
+                <button type="button" class="btn-primary" id="btn-csv-monthly">月次予測CSV</button>
+            </div>
         </header>
-        <section>
-            <h2>基本設定</h2>
-            <div class="fields"><label>サービス名<input id="name" value="" maxlength="100"></label><label>販売開始年月<input
-                        id="start" type="month" value="2027-01" min="1900-01"
-                        max="9996-12"></label><label>月額単価（税抜・円）<input id="price" type="number" min="0" max="1000000000"
-                        step="1" value="6000"></label><label>初期契約数<input id="initial" type="number" min="0"
-                        max="1000000000" step="1" value="0"></label><label>対象市場規模（件）<input id="market" type="number"
-                        min="1" max="1000000000" step="1" value="20000"></label></div>
-        </section>
-        <section>
-            <h2>シナリオ設定</h2>
-            <div class="scenarios" id="scenarios"></div>
-            <p class="note">新規契約数は毎月の成長率で変動。解約率は前月末の契約数に適用します。</p>
-        </section>
-        <section>
-            <h2>年間売上サマリー</h2>
-            <div class="scroll">
-                <table id="summary"></table>
+
+        <nav class="section-nav" aria-label="画面内ナビゲーション">
+            <a href="#sec-inputs">1. 事業情報の入力</a>
+            <a href="#sec-conditions">2. 推定条件の確認・調整</a>
+            <a href="#sec-results">3. 予測結果・グラフ</a>
+            <a href="#sec-analysis">4. 投資回収・感度分析</a>
+        </nav>
+
+        <!-- =========================================================
+         1. サービス情報・事業実態の入力
+         ========================================================= -->
+        <section class="panel" id="sec-inputs">
+            <div class="panel-header">
+                <div class="panel-title-group">
+                    <h2>1. サービス情報・事業実態の入力</h2>
+                    <p>分かる項目のみ入力してください。数値欄の「空欄（未入力＝不明）」と「0（0件・実績なし）」は区別して処理されます。</p>
+                </div>
+            </div>
+
+            <!-- A. 基本情報 -->
+            <details class="category-block" open id="cat-a">
+                <summary>
+                    <span class="summary-left">
+                        <span class="cat-code">A</span>
+                        <span>基本情報（予測期間：36か月）</span>
+                        <span class="summary-meta" id="meta-cat-a"></span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body">
+                    <div class="field-grid">
+                        <label class="field span-2">
+                            <span class="field-label">サービス名</span>
+                            <input type="text" data-field="serviceName" maxlength="100" placeholder="サービス名">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">販売開始年月</span>
+                            <input type="month" data-field="startMonth" min="2000-01" max="2099-12">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">月額利用料金（税抜・円）</span>
+                            <input type="number" data-field="monthlyPrice" data-num="required" min="0" max="100000000"
+                                step="100">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">初期有効契約数（件）</span>
+                            <input type="number" data-field="initialContracts" data-num="required" min="0"
+                                max="100000000" step="1">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">顧客属性</span>
+                            <select data-field="customerType">
+                                <option value="BtoB">BtoB（法人・事業者向け）</option>
+                                <option value="BtoC">BtoC（個人消費者向け）</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">対象顧客規模</span>
+                            <select data-field="customerScale">
+                                <option value="individual">個人・個人事業主</option>
+                                <option value="small">小規模事業者（〜20名規模）</option>
+                                <option value="smb">中小企業（20〜300名規模）</option>
+                                <option value="enterprise">大企業・中堅以上</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">課金単位</span>
+                            <select data-field="billingUnit">
+                                <option value="individual">個人・ID単位</option>
+                                <option value="facility">施設・店舗・拠点単位</option>
+                                <option value="corp">法人・アカウント単位</option>
+                                <option value="other">その他</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">無料体験の有無</span>
+                            <select data-field="hasFreeTrial" id="inp-hasFreeTrial">
+                                <option value="yes">あり</option>
+                                <option value="no">なし</option>
+                                <option value="unknown">不明・検討中</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">無料体験期間</span>
+                            <select data-field="freeTrialPeriod" id="inp-freeTrialPeriod">
+                                <option value="none">なし</option>
+                                <option value="14d">14日間（約0.5か月）</option>
+                                <option value="1m">1か月</option>
+                                <option value="2m">2か月</option>
+                                <option value="3m">3か月</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">最低契約期間</span>
+                            <select data-field="minContractMonths">
+                                <option value="0" data-type="number">なし（月単位解約可）</option>
+                                <option value="3" data-type="number">3か月</option>
+                                <option value="6" data-type="number">6か月</option>
+                                <option value="12" data-type="number">12か月（1年拘束）</option>
+                                <option value="24" data-type="number">24か月（2年拘束）</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+            </details>
+
+            <!-- C. 既存顧客・販売基盤 & D. 販売・マーケティング（獲得数の主要根拠となるため初期展開） -->
+            <details class="category-block" open id="cat-c">
+                <summary>
+                    <span class="summary-left">
+                        <span class="cat-code">C</span>
+                        <span>既存顧客・事前引合基盤（不明な場合は空欄、0件の場合は 0 を入力）</span>
+                        <span class="summary-meta" id="meta-cat-c"></span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body">
+                    <div class="field-grid">
+                        <label class="field">
+                            <span class="field-label">既存の取引顧客数（件）</span>
+                            <input type="number" data-field="existingCustomers" data-num="optional" min="0" step="1"
+                                placeholder="未入力（不明）">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">うち対象サービス適合顧客数（件）</span>
+                            <input type="number" data-field="fitExistingCustomers" data-num="optional" min="0" step="1"
+                                placeholder="未入力（不明）">
+                            <span class="field-hint">追加販売の上限母数となります</span>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">営業可能な新規顧客リスト数（件）</span>
+                            <input type="number" data-field="salesLeadListSize" data-num="optional" min="0" step="1"
+                                placeholder="未入力（不明）">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">事前問い合わせ件数（件）</span>
+                            <input type="number" data-field="preInquiries" data-num="optional" min="0" step="1"
+                                placeholder="未入力（不明）">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">購入意向を示している顧客数（件）</span>
+                            <input type="number" data-field="purchaseIntentCount" data-num="optional" min="0" step="1"
+                                placeholder="未入力（不明）">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">テスト導入顧客数（件）</span>
+                            <input type="number" data-field="pilotCount" data-num="optional" min="0" step="1"
+                                placeholder="未入力（不明）">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">自社・提供者の市場認知度</span>
+                            <select data-field="brandAwareness">
+                                <option value="low">低い（新規参入・無名）</option>
+                                <option value="normal">普通（業界内で一定認知）</option>
+                                <option value="high">高い（有力ブランド・実績多数）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+            </details>
+
+            <!-- D. 販売・マーケティング -->
+            <details class="category-block" open id="cat-d">
+                <summary>
+                    <span class="summary-left">
+                        <span class="cat-code">D</span>
+                        <span>販売・マーケティング活動（実施予定のチャネルを選択）</span>
+                        <span class="summary-meta" id="meta-cat-d"></span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body">
+                    <div class="field-label" style="margin-bottom:8px;">利用する販売チャネル（複数選択可）</div>
+                    <div class="channel-chips" id="channel-chips">
+                        <label class="channel-chip"><input type="checkbox" value="existing_upsell">既存顧客への追加販売</label>
+                        <label class="channel-chip"><input type="checkbox" value="email">メール・メルマガ</label>
+                        <label class="channel-chip"><input type="checkbox" value="direct_sales">電話・訪問営業</label>
+                        <label class="channel-chip"><input type="checkbox" value="web_ads">Web広告</label>
+                        <label class="channel-chip"><input type="checkbox" value="seo_web">SEO・Webサイト</label>
+                        <label class="channel-chip"><input type="checkbox" value="seminar">セミナー・展示会</label>
+                        <label class="channel-chip"><input type="checkbox" value="partner">販売代理店</label>
+                        <label class="channel-chip"><input type="checkbox" value="referral">顧客紹介・口コミ</label>
+                    </div>
+
+                    <div id="channel-conditional-fields"></div>
+
+                    <div class="field-grid" style="margin-top:14px;">
+                        <label class="field">
+                            <span class="field-label">営業・マーケティング活動の今後の方針</span>
+                            <select data-field="activityTrend">
+                                <option value="shrink">縮小</option>
+                                <option value="maintain">維持（現在の活動規模を継続）</option>
+                                <option value="expand">拡大（人員・予算を段階的に増強）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+            </details>
+
+            <!-- B. 市場環境（折りたたみ） -->
+            <details class="category-block" id="cat-b">
+                <summary>
+                    <span class="summary-left">
+                        <span class="cat-code">B</span>
+                        <span>市場環境・競合状況（契約上限・占有率・転換率補正に使用）</span>
+                        <span class="summary-meta" id="meta-cat-b"></span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body">
+                    <div class="field-grid">
+                        <label class="field">
+                            <span class="field-label">対象市場の総顧客数（件）</span>
+                            <input type="number" data-field="totalMarketSize" data-num="optional" min="0" step="1"
+                                placeholder="未入力（不明でも予測可）">
+                            <span class="field-hint">初期例 20,051件：全国訪問看護事業協会調査（2026年4月1日現在 稼働ステーション数）</span>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">実際に販売対象となり得る顧客数（件）</span>
+                            <input type="number" data-field="targetMarketSize" data-num="optional" min="0" step="1"
+                                placeholder="未入力（総顧客数を上限）">
+                            <span class="field-hint">対象地域・規模等で絞った実質上限（SAM）</span>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">市場の成長傾向</span>
+                            <select data-field="marketGrowth">
+                                <option value="shrinking">縮小</option>
+                                <option value="flat">横ばい</option>
+                                <option value="growing">成長</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">顧客ニーズの強さ</span>
+                            <select data-field="customerNeed">
+                                <option value="low">低い</option>
+                                <option value="normal">普通</option>
+                                <option value="high">高い</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">競合サービスの状況</span>
+                            <select data-field="competitionLevel">
+                                <option value="low">少ない</option>
+                                <option value="normal">普通</option>
+                                <option value="high">多い</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">競合との価格比較</span>
+                            <select data-field="priceComparison">
+                                <option value="cheaper">競合より安い</option>
+                                <option value="same">同程度</option>
+                                <option value="expensive">競合より高い</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">既存サービスからの乗り換え必要性</span>
+                            <select data-field="switchingNeed">
+                                <option value="none">なし（未導入領域・新規導入）</option>
+                                <option value="partial">一部あり（紙・Excel・一部他社からの移行）</option>
+                                <option value="required">必須（他社専用システムからのリプレース）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p class="footnote">※市場規模が未入力でも予測は実行できます。また、市場規模が大きいことだけを理由に契約獲得数を機械的に引き上げる計算は行いません。</p>
+                </div>
+            </details>
+
+            <!-- E. サービス特性（折りたたみ） -->
+            <details class="category-block" id="cat-e">
+                <summary>
+                    <span class="summary-left">
+                        <span class="cat-code">E</span>
+                        <span>サービス特性（契約率・解約率の補助推定）</span>
+                        <span class="summary-meta" id="meta-cat-e"></span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body">
+                    <div class="field-grid">
+                        <label class="field">
+                            <span class="field-label">利用頻度</span>
+                            <select data-field="usageFrequency">
+                                <option value="daily">毎日</option>
+                                <option value="weekly">毎週</option>
+                                <option value="monthly">毎月</option>
+                                <option value="irregular">不定期</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">業務・生活への依存度</span>
+                            <select data-field="businessDependency">
+                                <option value="essential">必須（停止すると業務不可）</option>
+                                <option value="efficiency">効率化（時間短縮・省力化）</option>
+                                <option value="auxiliary">補助的（あれば便利）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">利用範囲</span>
+                            <select data-field="usageScope">
+                                <option value="individual">個人利用</option>
+                                <option value="multiple">複数人・チーム利用</option>
+                                <option value="org">組織・拠点全体</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">導入の容易さ</span>
+                            <select data-field="easeOfAdoption">
+                                <option value="easy">容易（即日利用可）</option>
+                                <option value="normal">普通（初期設定・軽微な準備）</option>
+                                <option value="hard">困難（業務変更・データ移行が必要）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">他サービスへの乗り換え容易さ</span>
+                            <select data-field="easeOfSwitchingOut">
+                                <option value="easy">容易（いつでも解約・移行しやすい）</option>
+                                <option value="normal">普通</option>
+                                <option value="hard">困難（業務定着・移行コスト高）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">データの蓄積</span>
+                            <select data-field="dataAccumulation">
+                                <option value="none">なし</option>
+                                <option value="partial">一部あり</option>
+                                <option value="continuous">継続的に蓄積（履歴が資産化）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">需要の継続性</span>
+                            <select data-field="demandContinuity">
+                                <option value="temporary">一時的（特定期間・課題解決で終了）</option>
+                                <option value="continuous">継続的（恒常的に発生）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">競合に対する機能的優位性</span>
+                            <select data-field="functionalAdvantage">
+                                <option value="low">低い</option>
+                                <option value="normal">普通</option>
+                                <option value="high">高い</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">導入効果の明確さ</span>
+                            <select data-field="clarityOfEffect">
+                                <option value="low">低い（定量化しにくい）</option>
+                                <option value="normal">普通</option>
+                                <option value="high">高い（削減時間・売上効果が明確）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">導入支援・顧客サポートの有無</span>
+                            <select data-field="hasOnboardingSupport">
+                                <option value="yes">あり</option>
+                                <option value="no">なし（セルフサーブのみ）</option>
+                                <option value="unknown">不明</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p class="footnote">
+                        ※サービス特性による補正は実測データで裏付けられたものではなくヒューリスティックな暫定仮説です。主観評価で予測値が過度に変動しないよう補正幅を最大±25%〜30%に制限しています。</p>
+                </div>
+            </details>
+
+            <!-- F. 類似サービスの実績（任意・折りたたみ） -->
+            <details class="category-block" id="cat-f">
+                <summary>
+                    <span class="summary-left">
+                        <span class="cat-code">F</span>
+                        <span>類似サービスの実績（任意・入力時は一般的な外部統計より優先参照）</span>
+                        <span class="summary-meta" id="meta-cat-f"></span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body">
+                    <div class="field-grid">
+                        <label class="field">
+                            <span class="field-label">販売開始時の対象顧客数（件）</span>
+                            <input type="number" data-field="simTargetCustomers" data-num="optional" min="0" step="1"
+                                placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">初年度新規契約数（件/年）</span>
+                            <input type="number" data-field="simFirstYearNew" data-num="optional" min="0" step="1"
+                                placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">平均月間新規契約数（件/月）</span>
+                            <input type="number" data-field="simMonthlyNew" data-num="optional" min="0" step="0.1"
+                                placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">平均月間解約率（%/月）</span>
+                            <input type="number" data-field="simChurnRate" data-num="optional" min="0" max="100"
+                                step="0.1" placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">無料体験からの有料転換率（%）</span>
+                            <input type="number" data-field="simTrialConvRate" data-num="optional" min="0" max="100"
+                                step="0.5" placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">既存顧客への販売導入率実績（%）</span>
+                            <input type="number" data-field="simExistingSalesRate" data-num="optional" min="0" max="100"
+                                step="0.5" placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">既存顧客への販売契約数実績（件）</span>
+                            <input type="number" data-field="simExistingSalesCount" data-num="optional" min="0" step="1"
+                                placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">営業による商談成約率実績（%）</span>
+                            <input type="number" data-field="simSalesCloseRate" data-num="optional" min="0" max="100"
+                                step="0.5" placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">営業による月間獲得実績（件/月）</span>
+                            <input type="number" data-field="simSalesMonthlyWins" data-num="optional" min="0" step="0.1"
+                                placeholder="未入力">
+                        </label>
+                    </div>
+                </div>
+            </details>
+
+            <!-- G. 原価・投資回収目標（任意・折りたたみ） -->
+            <details class="category-block" id="cat-g">
+                <summary>
+                    <span class="summary-left">
+                        <span class="cat-code">G</span>
+                        <span>原価・投資回収目標（任意・採算分析のみに使用し売上予測値は変更しません）</span>
+                        <span class="summary-meta" id="meta-cat-g"></span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body">
+                    <div
+                        style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                        <span class="field-hint">※原価・目標投資回収期間・目標年間売上を変更しても、売上予測値（契約数・MRR）は一切引き上げ・引き下げされません。</span>
+                        <div style="display:flex;gap:6px;">
+                            <button type="button" class="btn-sm" id="btn-fill-sample-cost">参考コスト例を入力</button>
+                            <button type="button" class="btn-sm" id="btn-clear-cost">費用入力をクリア</button>
+                        </div>
+                    </div>
+                    <div class="field-grid">
+                        <label class="field">
+                            <span class="field-label">初期開発費・初期投資額（円）</span>
+                            <input type="number" data-field="initialInvestment" data-num="optional" min="0" step="10000"
+                                placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">月間固定費（人件費・保守・基盤費等・円）</span>
+                            <input type="number" data-field="monthlyFixedCost" data-num="optional" min="0" step="1000"
+                                placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">1契約あたりの月間変動費（円/契約）</span>
+                            <input type="number" data-field="monthlyVariableCost" data-num="optional" min="0" step="10"
+                                placeholder="未入力">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">月間マーケティング費用（Web広告以外・円）</span>
+                            <input type="number" data-field="monthlyMarketingCost" data-num="optional" min="0"
+                                step="1000" placeholder="未入力">
+                            <span class="field-hint" id="ad-budget-cost-hint"></span>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">目標投資回収期間（か月）</span>
+                            <input type="number" data-field="targetPaybackMonths" data-num="optional" min="1" max="120"
+                                step="1" placeholder="例：24">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">目標年間売上（参考比較用・円/年）</span>
+                            <input type="number" data-field="targetAnnualRevenue" data-num="optional" min="0"
+                                step="10000" placeholder="未入力">
+                        </label>
+                    </div>
+                    <label
+                        style="display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-size:12.5px;color:var(--text-secondary);">
+                        <input type="checkbox" id="inp-includeAdBudgetInCost" checked>
+                        販売チャネル（D）で入力した「月間Web広告予算」を月次費用に自動算入する（二重計上防止のため上欄には広告以外の販促費のみ入力）
+                    </label>
+                </div>
+            </details>
+
+            <div class="propose-bar">
+                <span class="field-hint">入力変更時に自動推定値は随時更新されます（手動で上書きした予測条件は保持され勝手に上書きされません）。</span>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn-accent" id="btn-propose">事業情報から予測条件を自動提案・確認へ移動</button>
+                </div>
             </div>
         </section>
-        <section>
-            <div class="toolbar">
-                <h2>36か月推移</h2><select id="metric" class="chart-select">
-                    <option value="revenue">月次売上（円）</option>
-                    <option value="active">有効契約数（件）</option>
-                    <option value="cumulative">累計売上（円）</option>
-                    <option value="newCount">新規契約数（件）</option>
-                    <option value="arr">ARR（円）</option>
-                </select>
+
+        <!-- =========================================================
+         2. 自動推定された予測条件の確認・手動調整（根拠表示）
+         ========================================================= -->
+        <section class="panel" id="sec-conditions">
+            <div class="panel-header">
+                <div class="panel-title-group">
+                    <h2>2. 自動推定された予測条件の確認・手動調整</h2>
+                    <p>事業実態・類似実績・公開統計から提案された3シナリオの予測条件です。数値を直接編集すると即座に再計算されます。</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <span id="override-count-label" class="field-hint"></span>
+                    <button type="button" class="btn-sm" id="btn-reset-overrides">手動変更をすべて自動推定値に戻す</button>
+                </div>
             </div>
-            <div id="legend" class="legend"></div><svg id="chart" viewBox="0 0 1000 330" role="img"
-                aria-label="3シナリオの比較グラフ"></svg>
+
+            <div id="sufficiency-banner"></div>
+
+            <!-- 3シナリオの獲得構造サマリー＋外部新規獲得数の直接調整 -->
+            <div class="scenario-cards" id="condition-scenario-cards"></div>
+
+            <!-- 詳細条件テーブル（根拠展開機能付き） -->
+            <div class="table-wrap">
+                <table class="cond-table" id="conditions-table"></table>
+            </div>
+
+            <!-- 参照公開統計・ベンチマーク一覧 -->
+            <details class="category-block" style="margin-top:14px;">
+                <summary>
+                    <span class="summary-left">
+                        <span>参照している公開統計・ベンチマークおよび暫定仮説の定義一覧</span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body" id="benchmarks-reference-list"></div>
+            </details>
         </section>
-        <section>
-            <div class="toolbar">
-                <h2>月次明細</h2><select id="detail" class="chart-select">
-                    <option value="0">保守的</option>
-                    <option value="1" selected>標準的</option>
-                    <option value="2">積極的</option>
-                </select>
+
+        <!-- =========================================================
+         3. 予測結果・グラフ・年次/月次明細
+         ========================================================= -->
+        <section class="panel" id="sec-results">
+            <div class="panel-header">
+                <div class="panel-title-group">
+                    <h2>3. 36か月予測結果・シナリオ比較グラフ</h2>
+                    <p>保守的・標準的・積極的の3シナリオは条件変動による試算幅であり、統計的な信頼区間や発生確率を表すものではありません。</p>
+                </div>
             </div>
-            <div class="scroll">
-                <table id="monthly"></table>
+
+            <div id="target-revenue-comparison"></div>
+
+            <!-- チャート切替・凡例・SVG -->
+            <div class="chart-toolbar">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <label for="chart-metric"
+                        style="font-size:12.5px;font-weight:600;color:var(--text-secondary);">表示グラフ：</label>
+                    <select id="chart-metric" style="width:auto;min-width:220px;">
+                        <option value="mrr">月次売上・MRR（円）</option>
+                        <option value="cumulativeRevenue">累計売上（円）</option>
+                        <option value="active">有効契約数（件）</option>
+                        <option value="newAndChurn">新規契約数・解約数（件）</option>
+                        <option value="cumulativeProfit" id="opt-chart-profit">累積収支（円・費用設定時）</option>
+                    </select>
+                </div>
+                <div class="legend-bar" id="chart-legend"></div>
             </div>
+
+            <div class="chart-container" id="chart-container">
+                <svg id="forecast-chart" class="chart-svg" viewBox="0 0 1040 350" role="img"
+                    aria-label="36か月3シナリオ比較グラフ"></svg>
+                <div id="chart-tooltip" class="chart-tooltip"></div>
+            </div>
+
+            <!-- 年次集計（1年目・2年目・3年目） -->
+            <div style="margin-top:22px;">
+                <div class="panel-header" style="margin-bottom:10px;">
+                    <div class="panel-title-group">
+                        <h3 style="margin:0;font-size:15px;">年次集計（1年目・2年目・3年目）</h3>
+                        <p>販売開始年月を起点とした12か月単位の集計です。「年間売上（12か月分のMRR合計）」と「期末ARR（期末月MRR×12）」は区別して表示しています。</p>
+                    </div>
+                    <div class="tab-bar" id="annual-tab-bar">
+                        <button type="button" class="tab-btn active" data-annual-sc="all">3シナリオ比較</button>
+                        <button type="button" class="tab-btn" data-annual-sc="conservative">保守的</button>
+                        <button type="button" class="tab-btn" data-annual-sc="standard">標準的</button>
+                        <button type="button" class="tab-btn" data-annual-sc="aggressive">積極的</button>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table id="annual-summary-table"></table>
+                </div>
+            </div>
+
+            <!-- 月次明細（36か月） -->
+            <details class="category-block" style="margin-top:16px;" open>
+                <summary>
+                    <span class="summary-left">
+                        <span>月次明細テーブル（36か月分）</span>
+                    </span>
+                    <span class="summary-chevron">▼</span>
+                </summary>
+                <div class="category-body">
+                    <div
+                        style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                        <div class="tab-bar" id="monthly-tab-bar">
+                            <button type="button" class="tab-btn" data-monthly-sc="conservative">保守的</button>
+                            <button type="button" class="tab-btn active" data-monthly-sc="standard">標準的</button>
+                            <button type="button" class="tab-btn" data-monthly-sc="aggressive">積極的</button>
+                        </div>
+                        <div style="display:flex;gap:8px;">
+                            <button type="button" class="btn-sm" id="btn-csv-conditions-2">予測条件CSV出力</button>
+                            <button type="button" class="btn-sm btn-primary"
+                                id="btn-csv-monthly-2">月次予測CSV出力（36か月×3シナリオ）</button>
+                        </div>
+                    </div>
+                    <div class="table-wrap" style="max-height:440px;overflow-y:auto;">
+                        <table id="monthly-detail-table"></table>
+                    </div>
+                </div>
+            </details>
         </section>
-        <p class="note">
-            予測は期待値（小数契約数）で計算し、画面・CSVでは四捨五入します。市場規模は有効契約数の上限として使用します。初月満額課金、解約月は課金なしと仮定。割引・無料期間・税金・費用は含みません。入力値はこのブラウザにのみ保存されます。
-        </p>
-    </main>
-    <script>
-        'use strict';
-        const $ = id => document.getElementById(id), defs = [['保守的', '#64748b', 10, 0, 2], ['標準的', '#2563eb', 30, 2, 1], ['積極的', '#0d9488', 60, 5, .5]], fmt = n => Math.round(n).toLocaleString('ja-JP'), money = n => fmt(n) + ' 円', key = 'subscription-forecast-v1';
-        $('scenarios').innerHTML = defs.map(([name, c, a, g, h], i) => `<div class="scenario" style="--c:${c}"><h3>${name}</h3><label>初月新規契約数（件）<input id="a${i}" type="number" min="0" max="1000000000" step="1" value="${a}"></label><label>新規契約数の月間成長率（%）<input id="g${i}" type="number" min="-100" max="100" step="0.1" value="${g}"></label><label>月間解約率（%）<input id="h${i}" type="number" min="0" max="100" step="0.1" value="${h}"></label></div>`).join('');
-        $('legend').innerHTML = defs.map(d => `<span><i class="dot" style="background:${d[1]}"></i>${d[0]}</span>`).join('');
-        const inputs = [...document.querySelectorAll('input')]; try { const saved = JSON.parse(localStorage.getItem(key) || '{}'); inputs.forEach(e => { if (typeof saved[e.id] === 'string') e.value = saved[e.id] }) } catch { };
-        function num(id) { const e = $(id), v = Number(e.value); return Math.min(Number(e.max), Math.max(Number(e.min), Number.isFinite(v) ? v : 0)) }
-        function month(i) { const [y, m] = (/^\d{4}-\d{2}$/.test($('start').value) ? $('start').value : '2027-01').split('-').map(Number), t = y * 12 + m - 1 + i; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0') }
-        function calculate() { const price = num('price'), market = num('market'); return defs.map((d, s) => { let active = Math.min(num('initial'), market), cumulative = 0; return Array.from({ length: 36 }, (_, i) => { let previous = active, churn = previous * num('h' + s) / 100, planned = num('a' + s) * Math.pow(1 + num('g' + s) / 100, i), newCount = Math.min(planned, Math.max(0, market - previous + churn)); active = previous - churn + newCount; let revenue = active * price; cumulative += revenue; return { month: month(i), newCount, churn, net: newCount - churn, active, revenue, arr: revenue * 12, cumulative, share: active / market * 100 } }) }) }
-        const table = (head, rows) => '<thead><tr>' + head.map(x => `<th>${x}</th>`).join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map(x => `<td>${x}</td>`).join('') + '</tr>').join('') + '</tbody>';
-        function render() { const data = calculate(); $('summary').innerHTML = table(['シナリオ', '1年目売上', '2年目売上', '3年目売上', '3年累計', '36か月末契約数', '36か月末MRR', '市場占有率'], data.map((r, s) => [defs[s][0], money(r[11].cumulative), money(r[23].cumulative - r[11].cumulative), money(r[35].cumulative - r[23].cumulative), money(r[35].cumulative), fmt(r[35].active), money(r[35].revenue), r[35].share.toFixed(2) + '%'])); $('monthly').innerHTML = table(['年月', '新規', '解約', '純増減', '有効契約数', 'MRR（円）', 'ARR（円）', '累計売上（円）', '市場占有率'], data[Number($('detail').value)].map(r => [r.month, ...['newCount', 'churn', 'net', 'active', 'revenue', 'arr', 'cumulative'].map(k => fmt(r[k])), r.share.toFixed(2) + '%'])); draw(data); try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(inputs.map(e => [e.id, e.value])))) } catch { } }
-        function draw(data) { const k = $('metric').value, max = Math.max(1, ...data.flat().map(r => r[k])), x = i => 110 + i * 870 / 35, y = v => 285 - v / max * 260; let out = ''; for (let i = 0; i <= 5; i++) { let v = max * i / 5; out += `<line x1="110" x2="980" y1="${y(v)}" y2="${y(v)}" stroke="#e1e5eb"/><text x="102" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#667085">${fmt(v)}</text>` } for (const i of [0, 5, 11, 17, 23, 29, 35]) out += `<text x="${x(i)}" y="310" text-anchor="middle" font-size="11" fill="#667085">${data[0][i].month}</text>`; data.forEach((r, s) => { out += `<polyline points="${r.map((a, i) => x(i) + ',' + y(a[k])).join(' ')}" fill="none" stroke="${defs[s][1]}" stroke-width="2.5" stroke-linejoin="round"/>`; r.forEach((a, i) => { out += `<circle cx="${x(i)}" cy="${y(a[k])}" r="3" fill="${defs[s][1]}"><title>${defs[s][0]} ${a.month}: ${fmt(a[k])}</title></circle>` }) }); $('chart').innerHTML = out }
-        inputs.forEach(e => { e.addEventListener('input', render); e.addEventListener('change', () => { if (e.type === 'number') e.value = num(e.id); render() }) }); $('metric').onchange = render; $('detail').onchange = render;
-        $('reset').onclick = () => { if (confirm('すべての入力条件を初期値に戻しますか？')) { inputs.forEach(e => e.value = e.defaultValue); render() } };
-        $('csv').onclick = () => { const columns = ['サービス名', 'シナリオ', '年月', '月額単価', '初期契約数', '市場規模', '初月新規契約数', '新規契約月間成長率(%)', '月間解約率(%)', '新規契約数', '解約数', '純増減', '有効契約数', '月次売上(円)', 'ARR(円)', '累計売上(円)', '市場占有率(%)']; const rows = calculate().flatMap((r, s) => r.map(a => [$('name').value, defs[s][0], a.month, num('price'), num('initial'), num('market'), num('a' + s), num('g' + s), num('h' + s), ...['newCount', 'churn', 'net', 'active', 'revenue', 'arr', 'cumulative'].map(k => Math.round(a[k])), a.share.toFixed(2)])); const escape = v => { let t = String(v); if (typeof v === 'string' && /^[\s]*[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replaceAll('"', '""') + '"' }; const blob = new Blob(['\uFEFF' + [columns, ...rows].map(r => r.map(escape).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8;' }), url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = 'subscription-forecast.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }; render();
-    </script>
+
+        <!-- =========================================================
+         4. 投資回収分析・感度分析・優先追加調査項目
+         ========================================================= -->
+        <section class="panel" id="sec-analysis">
+            <div class="panel-header">
+                <div class="panel-title-group">
+                    <h2>4. 投資回収分析・感度分析・追加調査提案</h2>
+                    <p>原価に基づく投資回収見通しと、標準シナリオの3年累計売上に対する主要条件の影響度を分析します。</p>
+                </div>
+            </div>
+
+            <!-- 投資回収分析 -->
+            <div style="margin-bottom:24px;">
+                <h3 style="margin:0 0 10px;font-size:15px;">投資回収・採算性分析</h3>
+                <div id="payback-section-content"></div>
+            </div>
+
+            <hr style="border:none;border-top:1px solid var(--border);margin:22px 0;">
+
+            <!-- 感度分析 & 優先追加調査 -->
+            <div class="two-col">
+                <div>
+                    <h3 style="margin:0 0 6px;font-size:15px;">感度分析（標準シナリオ：3年累計売上への影響）</h3>
+                    <p class="field-hint" style="margin:0 0 12px;">各条件を1つずつ個別に変化させ、他の条件を固定したときの36か月累計売上変動幅を比較しています。</p>
+                    <div id="sensitivity-content"></div>
+                </div>
+                <div>
+                    <h3 style="margin:0 0 6px;font-size:15px;">予測精度を高めるための推奨追加調査項目</h3>
+                    <p class="field-hint" style="margin:0 0 12px;">売上への影響が大きく、かつ根拠が「暫定仮説・情報不足」となっている条件から優先表示しています。</p>
+                    <div id="research-recommendations"></div>
+                </div>
+            </div>
+
+            <p class="footnote" style="margin-top:20px;border-top:1px solid var(--border);padding-top:12px;">
+                計算前提：契約数は内部計算上、期待値（小数）で保持し、表示・CSV出力時に丸めています（表示丸めによって累計売上や収支は変化しません）。当月新規有料契約は当月から満額課金、無料体験・検討リードタイムがある場合は課金開始月をシフトして反映しています。税金・割引現在価値（NPV）・実際の入金サイトは対象外です。入力データはこのブラウザの
+                localStorage にのみ保存され、外部サーバーへ送信されません。
+            </p>
+        </section>
+    </div>
+
+    <script src="./benchmarks.js"></script>
+    <script src="./forecast-engine.js"></script>
+    <script src="./app.js"></script>
 </body>
 
 </html>
