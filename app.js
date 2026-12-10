@@ -365,7 +365,7 @@
       blocks.push(`
         <div class="conditional-subpanel">
           <h4>既存顧客への追加販売</h4>
-          <span class="field-hint">下欄の「対象適合顧客数（現在: ${isNum(fit) ? fmtInt(fit) + '件' : isNum(tot) ? '取引顧客 ' + fmtInt(tot) + '件から推定' : '未入力'}）」を母数として初動集中型で計算します（事前引合に計上済みの顧客は除外）。</span>
+          <span class="field-hint">下欄の「対象適合顧客数」（現在: ${isNum(fit) ? fmtInt(fit) + '件' : isNum(tot) ? '取引顧客 ' + fmtInt(tot) + '件から推定' : '未入力'}）を対象とします。事前引合に計上済みの顧客は除いて入力してください。</span>
         </div>
       `);
     }
@@ -387,7 +387,7 @@
                 <span>営業担当者数（名）</span>
                 <span class="field-superseded-tag" id="tag-salesReps"></span>
               </span>
-              <input type="number" data-cond-field="salesReps" min="0" step="0.5" placeholder="未入力（月40件/人で換算）" value="${isNum(state.inputs.salesReps) ? state.inputs.salesReps : ''}">
+              <input type="number" data-cond-field="salesReps" min="0" step="0.5" placeholder="未入力" value="${isNum(state.inputs.salesReps) ? state.inputs.salesReps : ''}">
             </label>
           </div>
         </div>
@@ -397,7 +397,7 @@
     if (ch.includes('seo_web')) {
       blocks.push(`
         <div class="conditional-subpanel">
-          <h4>SEO・Webサイトの集客指標 <span class="field-hint">（入力された最も直接的な指標1つを優先使用）</span></h4>
+          <h4>SEO・Webサイトの集客指標 <span class="field-hint">（分かる項目のみ入力）</span></h4>
           <div class="field-grid">
             <label class="field" id="wrap-monthlyFreeTrials">
               <span class="field-label">
@@ -445,7 +445,7 @@
           <h4>メール・メルマガ</h4>
           <div class="field-grid">
             <label class="field">
-              <span class="field-label">メール配信可能顧客数（新規見込リスト件数）</span>
+              <span class="field-label">メール配信可能件数</span>
               <input type="number" data-cond-field="emailListCount" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.emailListCount) ? state.inputs.emailListCount : ''}">
             </label>
           </div>
@@ -463,8 +463,8 @@
               <input type="number" data-cond-field="annualSeminars" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.annualSeminars) ? state.inputs.annualSeminars : ''}">
             </label>
             <label class="field">
-              <span class="field-label">1回あたり獲得見込リード数（件/回・任意）</span>
-              <input type="number" data-cond-field="seminarLeadsPerEvent" min="0" step="1" placeholder="未入力時は15〜25件" value="${isNum(state.inputs.seminarLeadsPerEvent) ? state.inputs.seminarLeadsPerEvent : ''}">
+              <span class="field-label">1回あたり見込リード数（件/回）</span>
+              <input type="number" data-cond-field="seminarLeadsPerEvent" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.seminarLeadsPerEvent) ? state.inputs.seminarLeadsPerEvent : ''}">
             </label>
           </div>
         </div>
@@ -489,7 +489,7 @@
       blocks.push(`
         <div class="conditional-subpanel">
           <h4>顧客紹介・口コミ</h4>
-          <span class="field-hint">毎月の有効契約数に控えめな月間紹介発生率（標準的 0.35%/月・手動調整可）を乗じて試算します。</span>
+          <span class="field-hint">追加の入力項目はありません（推定条件の紹介発生率から試算・手動調整可）。</span>
         </div>
       `);
     }
@@ -571,17 +571,28 @@
     // Web広告と採算分析の連携状態
     const adBadge = $('ad-link-badge');
     if (adBadge) {
-      adBadge.textContent = inp.includeAdBudgetInCost !== false
-        ? '（採算性・投資回収の月次費用に自動算入中）'
-        : '（採算性分析の費用算入はオフ）';
+      if (isNum(inp.monthlyAdBudget)) {
+        adBadge.textContent = inp.includeAdBudgetInCost !== false
+          ? '（月次費用に算入）'
+          : '（費用算入オフ）';
+      } else {
+        adBadge.textContent = '';
+      }
     }
   }
 
   function updateCategorySummaryPills(result) {
     const inp = state.inputs;
-    const priceMeta = isNum(inp.monthlyPrice) ? `月額 ${fmtInt(inp.monthlyPrice)}円` : '月額料金未入力';
-    const startMeta = inp.startMonth || '開始年月未設定';
-    $('meta-cat-a').textContent = `${priceMeta} / ${startMeta}開始`;
+    const metaA = $('meta-cat-a');
+    if (metaA) {
+      if (isNum(inp.monthlyPrice)) {
+        metaA.className = 'group-status is-ok';
+        metaA.innerHTML = `${iconSvg('check_circle', 'icon-xs')} 月額 ${fmtInt(inp.monthlyPrice)}円（${escapeHtml(inp.startMonth || '')}開始）`;
+      } else {
+        metaA.className = 'group-status is-missing';
+        metaA.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} 月額利用料金を入力`;
+      }
+    }
 
     const exInfo = result.proposalBundle.existingCustomerPool;
     $('meta-cat-c').textContent = exInfo.known
@@ -591,23 +602,29 @@
     const chCount = Array.isArray(inp.channels) ? inp.channels.length : 0;
     $('meta-cat-d').textContent = chCount > 0 ? `${chCount}チャネル選択中` : '未選択';
 
-    // 顧客獲得条件の充足表示
+    // 顧客獲得条件の充足表示（月額料金の入力状態とは独立して判定する）
     const suf = result.proposalBundle.sufficiency;
+    const acqSuf = suf.missingPrice
+      ? Engine.proposeConditions({ ...inp, monthlyPrice: 1 }).sufficiency
+      : suf;
     const acqEl = $('acq-status-chip');
     if (acqEl) {
-      if (!suf.missingAcquisition && suf.status !== 'insufficient_data') {
+      if (acqSuf.status === 'ready') {
         acqEl.className = 'group-status is-ok';
-        acqEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} 獲得経路設定済`;
-      } else if (suf.status === 'provisional_adopted') {
+        acqEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} 設定済`;
+      } else if (acqSuf.status === 'zero_forecast') {
+        acqEl.className = 'group-status is-ok';
+        acqEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} 設定済（0件）`;
+      } else if (acqSuf.status === 'provisional_adopted') {
         acqEl.className = 'group-status is-missing';
-        acqEl.innerHTML = `${iconSvg('warning', 'icon-xs')} 暫定仮説で補完中`;
+        acqEl.innerHTML = `${iconSvg('warning', 'icon-xs')} 暫定仮説を使用中`;
       } else {
         acqEl.className = 'group-status is-missing';
         acqEl.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} いずれかの獲得経路を入力`;
       }
     }
 
-    // 精度向上アコーディオン各行の入力状況アイコン＋サマリー
+    // 精度向上アコーディオン各行の入力状況（内部ロジックや補正係数は出さず簡潔に表示）
     const simKeys = [
       inp.simChurnRate, inp.simTrialConvRate, inp.simMonthlyNew, inp.simFirstYearNew,
       inp.simExistingSalesRate, inp.simExistingSalesCount, inp.simTargetCustomers,
@@ -618,29 +635,35 @@
     if (simStatusEl) {
       if (simFilledCount > 0) {
         simStatusEl.className = 'acc-status is-filled';
-        simStatusEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} ${simFilledCount}項目入力済（統計より優先適用）`;
+        simStatusEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} ${simFilledCount}項目入力済`;
       } else {
         simStatusEl.className = 'acc-status';
-        simStatusEl.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} 未入力（公開統計・仮説で補完）`;
+        simStatusEl.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} 未設定`;
       }
     }
 
-    const marketFilled = Boolean(inp.customerType) || Boolean(inp.customerScale) ||
-      isNum(inp.totalMarketSize) || isNum(inp.targetMarketSize) ||
-      [inp.brandAwareness, inp.marketGrowth, inp.customerNeed, inp.competitionLevel, inp.priceComparison, inp.switchingNeed]
-        .some((v) => v && v !== 'unknown');
+    const marketQualKeys = [
+      inp.brandAwareness, inp.marketGrowth, inp.customerNeed,
+      inp.competitionLevel, inp.priceComparison, inp.switchingNeed
+    ];
+    const marketFilledCount =
+      (inp.customerType ? 1 : 0) +
+      (inp.customerScale ? 1 : 0) +
+      (isNum(inp.totalMarketSize) ? 1 : 0) +
+      (isNum(inp.targetMarketSize) ? 1 : 0) +
+      marketQualKeys.filter((v) => v && v !== 'unknown').length;
     const marketStatusEl = $('acc-status-market');
     if (marketStatusEl) {
-      if (marketFilled) {
+      if (marketFilledCount > 0) {
         const parts = [];
         if (inp.customerType) parts.push(inp.customerType);
         if (isNum(inp.totalMarketSize)) parts.push(`総市場 ${fmtInt(inp.totalMarketSize)}件`);
-        else if (isNum(inp.targetMarketSize)) parts.push(`対象 ${fmtInt(inp.targetMarketSize)}件`);
+        else if (isNum(inp.targetMarketSize)) parts.push(`販売対象 ${fmtInt(inp.targetMarketSize)}件`);
         marketStatusEl.className = 'acc-status is-filled';
-        marketStatusEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} ${parts.length ? parts.join('・') : '環境情報設定済'}`;
+        marketStatusEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} ${parts.length > 0 ? parts.join('・') : `${marketFilledCount}項目入力済`}`;
       } else {
         marketStatusEl.className = 'acc-status';
-        marketStatusEl.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} 未選択（標準統計で補完）`;
+        marketStatusEl.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} 未設定`;
       }
     }
 
@@ -650,25 +673,26 @@
       inp.functionalAdvantage, inp.clarityOfEffect, inp.hasOnboardingSupport
     ];
     const traitsFilled = traitsList.filter((v) => v && v !== 'unknown').length;
-    const q = result.proposalBundle.qualitativeModifiers;
     const traitsStatusEl = $('acc-status-traits');
     if (traitsStatusEl) {
-      const simPrioritized = isNum(inp.simChurnRate) || isNum(inp.simTrialConvRate);
       if (traitsFilled > 0) {
         traitsStatusEl.className = 'acc-status is-filled';
-        const suffix = simPrioritized ? `（類似実績を優先・補助補正 ×${q.churnFactor}）` : `（補助補正 ×${q.churnFactor}）`;
-        traitsStatusEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} ${traitsFilled}項目設定済${suffix}`;
+        traitsStatusEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} ${traitsFilled}項目入力済`;
       } else {
         traitsStatusEl.className = 'acc-status';
-        traitsStatusEl.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} 未設定（標準補正 1.00）`;
+        traitsStatusEl.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} 未設定`;
       }
     }
 
     const costStatusEl = $('acc-status-cost');
     if (costStatusEl) {
+      const hasTargetsOnly = !result.financials.hasCostInput && (isNum(inp.targetPaybackMonths) || isNum(inp.targetAnnualRevenue));
       if (result.financials.hasCostInput) {
         costStatusEl.className = 'acc-status is-filled';
         costStatusEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} 初期投資 ${fmtInt(result.financials.costBreakdown.initialInvestment)}円 / 月次費用 ${fmtInt(result.financials.costBreakdown.monthlyFixedPlusMkt)}円`;
+      } else if (hasTargetsOnly) {
+        costStatusEl.className = 'acc-status is-filled';
+        costStatusEl.innerHTML = `${iconSvg('check_circle', 'icon-xs')} 目標設定済`;
       } else {
         costStatusEl.className = 'acc-status';
         costStatusEl.innerHTML = `${iconSvg('radio_button_unchecked', 'icon-xs')} 未設定（任意）`;

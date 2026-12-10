@@ -123,7 +123,7 @@
       <div class="panel-header">
         <div class="panel-title-group">
           <h2>1. 事業情報の入力</h2>
-          <p class="panel-lead">重要項目（<span class="req-mark">*</span>必須・獲得条件）を入力すると予測が実行できます。空欄（不明）と「0」は区別されます。</p>
+          <p class="panel-lead">数値欄の空欄（不明）と「0」（実績・予定なし）は区別されます。</p>
         </div>
       </div>
 
@@ -134,7 +134,7 @@
             <svg class="icon" aria-hidden="true"><use href="#ic-tune"/></svg>
             基本設定
           </h3>
-          <span class="group-meta" id="meta-cat-a"></span>
+          <span class="group-status" id="meta-cat-a"></span>
         </div>
 
         <!-- 予測に直結する基本・重要項目 -->
@@ -189,11 +189,11 @@
           <div class="mgmt-caption">管理・表示用（売上計算値には影響しません）</div>
           <div class="field-grid mgmt-grid">
             <label class="field span-2">
-              <span class="field-label field-label-muted">サービス名（任意・CSV出力識別用）</span>
+              <span class="field-label field-label-muted">サービス名</span>
               <input type="text" data-field="serviceName" maxlength="100" placeholder="未入力（任意）">
             </label>
             <label class="field">
-              <span class="field-label field-label-muted">課金単位（表示区分）</span>
+              <span class="field-label field-label-muted">課金単位</span>
               <select data-field="billingUnit">
                 <option value="">未選択</option>
                 <option value="individual">個人・ID単位</option>
@@ -211,14 +211,14 @@
         <div class="group-header">
           <h3 class="group-title">
             <svg class="icon" aria-hidden="true"><use href="#ic-campaign"/></svg>
-            顧客獲得条件（いずれかの経路を入力）
+            顧客獲得条件
           </h3>
           <span class="group-status" id="acq-status-chip"></span>
         </div>
 
         <div class="subblock">
           <div class="subblock-label">
-            <span>販売チャネル（複数選択可）</span>
+            <span>販売チャネル</span>
             <span class="group-meta" id="meta-cat-d"></span>
           </div>
           <div class="channel-chips" id="channel-chips">
@@ -291,7 +291,7 @@
       <div class="input-group" id="grp-accuracy">
         <div class="group-header">
           <h3 class="group-title">予測精度を高める情報</h3>
-          <span class="group-subtitle">未入力でも公開統計・暫定仮説で補完して予測できます</span>
+          <span class="group-subtitle">任意（未入力でも予測可能）</span>
         </div>
 
         <div class="acc-list">
@@ -365,7 +365,7 @@
             <div class="acc-body">
               <div class="field-grid">
                 <label class="field">
-                  <span class="field-label">顧客属性（解約率統計の選択に使用）</span>
+                  <span class="field-label">顧客属性</span>
                   <select data-field="customerType">
                     <option value="">未選択</option>
                     <option value="BtoB">BtoB（法人・事業者向け）</option>
@@ -458,7 +458,7 @@
             <summary>
               <span class="acc-left">
                 <svg class="icon" aria-hidden="true"><use href="#ic-category"/></svg>
-                <span class="acc-title">サービス特性（解約率・契約率の補助補正）</span>
+                <span class="acc-title">サービス特性</span>
               </span>
               <span class="acc-right">
                 <span class="acc-status" id="acc-status-traits"></span>
@@ -466,7 +466,7 @@
               </span>
             </summary>
             <div class="acc-body">
-              <p class="acc-note">実測裏付けのないヒューリスティックな補助補正として使用します（過大変動防止のため補正幅は最大±25%〜30%に制限）。</p>
+              <p class="acc-note">実測データがない場合の補助的な暫定仮説として予測条件に反映されます。</p>
               <div class="field-grid">
                 <label class="field">
                   <span class="field-label">利用頻度</span>
@@ -570,7 +570,7 @@
             <span class="acc-left">
               <svg class="icon" aria-hidden="true"><use href="#ic-account_balance_wallet"/></svg>
               <span class="acc-title">採算性・目標設定</span>
-              <span class="group-subtitle">売上予測値には影響せず、投資回収分析のみに使用</span>
+              <span class="group-subtitle">投資回収・収支の試算用</span>
             </span>
             <span class="acc-right">
               <span class="acc-status" id="acc-status-cost"></span>
@@ -619,7 +619,7 @@
 
       <!-- 主要アクションバー -->
       <div class="primary-action-bar">
-        <span class="action-hint">入力変更はリアルタイムで反映されます（手動調整済みの数値は自動上書きされません）。</span>
+        <span class="action-hint">手動調整した予測条件は、再推定しても上書きされません。</span>
         <button type="button" class="btn-primary" id="btn-propose">
           <svg class="icon" aria-hidden="true"><use href="#ic-calculate"/></svg>予測条件を自動推定
         </button>
