@@ -1,7 +1,8 @@
 'use strict';
 
 (function () {
-  const STORAGE_KEY = 'vexon-forecast-v3';
+  const STORAGE_KEY = 'vexon-forecast-v4';
+  const PREV_V3_STORAGE_KEY = 'vexon-forecast-v3';
   const PREV_V2_STORAGE_KEY = 'vexon-forecast-v2';
   const LEGACY_V1_STORAGE_KEY = 'subscription-forecast-v1';
 
@@ -274,12 +275,24 @@
   // ---------------------------------------------------------
   // 設定の保存・復元・旧バージョンからの安全な移行
   // ---------------------------------------------------------
+  function sanitizeOverrides(rawOverrides) {
+    if (!rawOverrides || typeof rawOverrides !== 'object') return {};
+    const next = {};
+    for (const [k, v] of Object.entries(rawOverrides)) {
+      if (k === 'inquiryConversionRate') continue; // 旧一律20%仮説はチャネル別パラメータへ分離
+      if (v && typeof v === 'object') {
+        next[k] = { ...v };
+      }
+    }
+    return next;
+  }
+
   function loadStateFromStorage() {
     try {
-      const rawV3 = localStorage.getItem(STORAGE_KEY);
-      if (rawV3) {
-        const parsed = JSON.parse(rawV3);
-        if (parsed && parsed.version === 3 && typeof parsed.inputs === 'object' && parsed.inputs !== null) {
+      const rawV4 = localStorage.getItem(STORAGE_KEY);
+      if (rawV4) {
+        const parsed = JSON.parse(rawV4);
+        if (parsed && parsed.version === 4 && typeof parsed.inputs === 'object' && parsed.inputs !== null) {
           const defaults = Engine.getDefaultInputs();
           const mergedInputs = { ...defaults };
           for (const k of Object.keys(defaults)) {
@@ -308,9 +321,53 @@
             }
           }
 
-          if (parsed.manualOverrides && typeof parsed.manualOverrides === 'object') {
-            state.manualOverrides = parsed.manualOverrides;
+          state.manualOverrides = sanitizeOverrides(parsed.manualOverrides);
+          if (parsed.ui && typeof parsed.ui === 'object') {
+            state.ui = { ...state.ui, ...parsed.ui };
           }
+          return;
+        }
+      }
+
+      // 旧 v3 データからの安全移行（emailListCountを適合ユニーク顧客数・月間接触数へ自動コピーしない）
+      const rawV3 = localStorage.getItem(PREV_V3_STORAGE_KEY);
+      if (rawV3) {
+        const parsed = JSON.parse(rawV3);
+        if (parsed && parsed.version === 3 && typeof parsed.inputs === 'object' && parsed.inputs !== null) {
+          const defaults = Engine.getDefaultInputs();
+          const mergedInputs = { ...defaults };
+          for (const k of Object.keys(defaults)) {
+            if (Object.prototype.hasOwnProperty.call(parsed.inputs, k)) {
+              mergedInputs[k] = parsed.inputs[k];
+            }
+          }
+          if (!Array.isArray(mergedInputs.channels)) {
+            mergedInputs.channels = defaults.channels;
+          }
+          // 新規項目は未入力/不明のまま維持し、旧総リスト数を別定義項目へ自動コピーしない
+          mergedInputs.emailFitUniqueCustomers = null;
+          mergedInputs.emailMonthlyContactCount = null;
+          mergedInputs.emailMonthlyNewAdditions = null;
+          mergedInputs.emailRelationship = 'unknown';
+          state.inputs = mergedInputs;
+
+          if (parsed.costSettings && typeof parsed.costSettings === 'object') {
+            for (const ck of [
+              'initialInvestment',
+              'monthlyFixedCost',
+              'monthlyVariableCost',
+              'monthlyMarketingCost',
+              'includeAdBudgetInCost',
+              'targetPaybackMonths',
+              'targetAnnualRevenue'
+            ]) {
+              if (Object.prototype.hasOwnProperty.call(parsed.costSettings, ck)) {
+                state.inputs[ck] = parsed.costSettings[ck];
+              }
+            }
+          }
+
+          state.manualOverrides = sanitizeOverrides(parsed.manualOverrides);
           if (parsed.ui && typeof parsed.ui === 'object') {
             state.ui = { ...state.ui, ...parsed.ui };
           }
@@ -385,7 +442,7 @@
             }
           }
           if (parsed.manualOverrides && typeof parsed.manualOverrides === 'object') {
-            state.manualOverrides = parsed.manualOverrides;
+            state.manualOverrides = sanitizeOverrides(parsed.manualOverrides);
           }
           if (parsed.ui && typeof parsed.ui === 'object') {
             state.ui = { ...state.ui, ...parsed.ui };
@@ -440,7 +497,7 @@
         }
       }
       const payload = {
-        version: 3,
+        version: 4,
         savedAt: new Date().toISOString(),
         inputs: state.inputs,
         autoEstimatedConditions: autoEstimated,
@@ -491,6 +548,7 @@
     });
 
     syncFreeTrialSelectState();
+    syncActivityTrendState();
 
     const channels = Array.isArray(state.inputs.channels) ? state.inputs.channels : [];
     document.querySelectorAll('#channel-chips input[type="checkbox"]').forEach((cb) => {
@@ -534,6 +592,19 @@
     }
   }
 
+  function syncActivityTrendState() {
+    const trend = state.inputs.activityTrend;
+    const show = trend === 'expand' || trend === 'shrink';
+    const wrap = $('wrap-customActivityGrowthRate');
+    if (wrap) {
+      wrap.hidden = !show;
+      const inp = wrap.querySelector('input');
+      if (inp) {
+        inp.disabled = !show;
+      }
+    }
+  }
+
   function renderChannelConditionalFields() {
     const container = $('channel-conditional-fields');
     if (!container) return;
@@ -557,10 +628,24 @@
     }
 
     if (ch.includes('direct_sales')) {
+      const approachVal = state.inputs.directSalesApproachType || 'cold_prospect';
       blocks.push(`
         <div class="conditional-subpanel">
           <h4>電話・訪問営業の活動量 <span class="field-hint" id="direct-priority-note"></span></h4>
           <div class="field-grid">
+            <label class="field">
+              <span class="field-label">
+                <span>営業アプローチの基準単位</span>
+                <span class="info-tip" tabindex="0" title="架電コール数ベース（Belkins 2026: 約0.27%/コール）と、ユニーク営業先企業数・既接点提案では商談化率の分母が大きく異なります。">
+                  <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
+                </span>
+              </span>
+              <select data-cond-select="directSalesApproachType">
+                <option value="cold_prospect"${approachVal === 'cold_prospect' ? ' selected' : ''}>新規ユニーク営業先数ベース（複数回接触平均）</option>
+                <option value="cold_dial"${approachVal === 'cold_dial' ? ' selected' : ''}>新規架電コール数ベース（総架電数）</option>
+                <option value="warm_contact"${approachVal === 'warm_contact' ? ' selected' : ''}>既接点・紹介・既存取引先への個別提案</option>
+              </select>
+            </label>
             <label class="field" id="wrap-monthlySalesCalls">
               <span class="field-label">
                 <span>月間営業可能件数</span>
@@ -591,6 +676,7 @@
     }
 
     if (ch.includes('seo_web')) {
+      const webInqType = state.inputs.webInquiryType || 'mixed';
       blocks.push(`
         <div class="conditional-subpanel">
           <h4>SEO・Webサイトの集客指標 <span class="field-hint">（分かる項目のみ入力）</span></h4>
@@ -618,6 +704,17 @@
                   value="${formatNumericForBlur(state.inputs.monthlyWebInquiries, { decimals: 0 })}">
                 <span class="num-unit">件/月</span>
               </div>
+            </label>
+            <label class="field" id="wrap-webInquiryType">
+              <span class="field-label">
+                <span>Web問い合わせの主な内容</span>
+                <span class="field-priority-tag" id="tag-webInquiryType"></span>
+              </span>
+              <select data-cond-select="webInquiryType">
+                <option value="mixed"${webInqType === 'mixed' ? ' selected' : ''}>一般問い合わせ・資料請求混在</option>
+                <option value="content_download"${webInqType === 'content_download' ? ' selected' : ''}>資料ダウンロード・初期リード中心</option>
+                <option value="contact_demo"${webInqType === 'contact_demo' ? ' selected' : ''}>導入相談・見積・デモ依頼中心</option>
+              </select>
             </label>
             <label class="field" id="wrap-monthlyWebVisits">
               <span class="field-label">
@@ -650,18 +747,56 @@
                 <span class="num-unit">円/月</span>
               </div>
             </label>
+            <label class="field">
+              <span class="field-label">
+                <span>想定リード獲得単価（CPL）</span>
+                <span class="info-tip" tabindex="0" title="未入力時はLocaliQ/WordStream 2026の米国検索広告平均を参考設定します。国内媒体・SNS等の実測がある場合は入力してください。">
+                  <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
+                </span>
+              </span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="monthlyAdCpl" data-min="0" data-max="500000" data-decimals="0" placeholder="未入力（統計参考）"
+                  value="${formatNumericForBlur(state.inputs.monthlyAdCpl, { decimals: 0 })}">
+                <span class="num-unit">円/件</span>
+              </div>
+            </label>
           </div>
         </div>
       `);
     }
 
     if (ch.includes('email')) {
+      const emailRel = state.inputs.emailRelationship || 'unknown';
       blocks.push(`
         <div class="conditional-subpanel">
-          <h4>メール・メルマガ</h4>
+          <h4>メール・メルマガ <span class="field-hint">（保有リストのストック消化 ＋ 新規追加フロー）</span></h4>
           <div class="field-grid">
             <label class="field">
-              <span class="field-label">メール配信可能件数</span>
+              <span class="field-label">配信先との関係性</span>
+              <select data-cond-select="emailRelationship">
+                <option value="unknown"${emailRel === 'unknown' ? ' selected' : ''}>不明</option>
+                <option value="existing"${emailRel === 'existing' ? ' selected' : ''}>既存取引関係あり</option>
+                <option value="opt_in"${emailRel === 'opt_in' ? ' selected' : ''}>既接点あり（メルマガ登録・資料DL等）</option>
+                <option value="cold"${emailRel === 'cold' ? ' selected' : ''}>未接点のリスト等（新規開拓メール）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">
+                <span>販売対象に適合するユニーク顧客数</span>
+                <span class="info-tip" tabindex="0" title="メールアドレス総数ではなく、対象顧客条件に一致する契約単位のユニーク数です（未入力時は配信総数の一部を暫定仮定し市場規模で上限制御）。">
+                  <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
+                </span>
+              </span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="emailFitUniqueCustomers" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.emailFitUniqueCustomers, { decimals: 0 })}">
+                <span class="num-unit">件</span>
+              </div>
+            </label>
+            <label class="field">
+              <span class="field-label">保有メール配信可能総数（参考）</span>
               <div class="num-input-group">
                 <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
                   data-cond-field="emailListCount" data-min="0" data-decimals="0" placeholder="未入力"
@@ -669,7 +804,31 @@
                 <span class="num-unit">件</span>
               </div>
             </label>
+            <label class="field">
+              <span class="field-label">
+                <span>月間メール接触顧客数</span>
+                <span class="info-tip" tabindex="0" title="1か月あたりに新規接触・案内するユニーク顧客数上限です。保有プールを毎月丸ごとではなくこの件数ペースで順次消化します。">
+                  <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
+                </span>
+              </span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="emailMonthlyContactCount" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.emailMonthlyContactCount, { decimals: 0 })}">
+                <span class="num-unit">件/月</span>
+              </div>
+            </label>
+            <label class="field">
+              <span class="field-label">月間新規配信先追加数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="emailMonthlyNewAdditions" data-min="0" data-decimals="0" placeholder="未入力（0件扱い）"
+                  value="${formatNumericForBlur(state.inputs.emailMonthlyNewAdditions, { decimals: 0 })}">
+                <span class="num-unit">件/月</span>
+              </div>
+            </label>
           </div>
+          <span class="field-hint" id="email-stock-status-note"></span>
         </div>
       `);
     }
@@ -750,6 +909,16 @@
       });
     });
 
+    container.querySelectorAll('[data-cond-select]').forEach((sel) => {
+      const key = sel.getAttribute('data-cond-select');
+      const handler = () => {
+        state.inputs[key] = sel.value;
+        updateDynamicFieldStates();
+        recalculateAndRender({ preserveCondInputs: false });
+      };
+      sel.addEventListener('change', handler);
+    });
+
     updateDynamicFieldStates();
   }
 
@@ -794,9 +963,11 @@
     // SEO・Webの優先表示
     const wTrial = $('wrap-monthlyFreeTrials');
     const wInq = $('wrap-monthlyWebInquiries');
+    const wInqType = $('wrap-webInquiryType');
     const wVisit = $('wrap-monthlyWebVisits');
     const tTrial = $('tag-monthlyFreeTrials');
     const tInq = $('tag-monthlyWebInquiries');
+    const tInqType = $('tag-webInquiryType');
     const tVisit = $('tag-monthlyWebVisits');
     if (wTrial && wInq && wVisit) {
       const hasTrial = isNum(inp.monthlyFreeTrials);
@@ -804,11 +975,38 @@
       const hasVisit = isNum(inp.monthlyWebVisits);
 
       wInq.classList.toggle('is-superseded', hasTrial);
+      if (wInqType) wInqType.classList.toggle('is-superseded', hasTrial);
       wVisit.classList.toggle('is-superseded', hasTrial || hasInq);
 
       if (tTrial) tTrial.textContent = hasTrial ? '優先適用中' : '';
       if (tInq) tInq.textContent = hasTrial ? '補完不要' : (hasInq ? '優先適用中' : '');
+      if (tInqType) tInqType.textContent = hasTrial ? '補完不要' : '';
       if (tVisit) tVisit.textContent = (hasTrial || hasInq) ? '補完不要' : (hasVisit ? '適用中' : '');
+    }
+
+    // メール・ストック重複・市場上限状態の補足表示（入力フォーカス維持のためDOM再構築せずテキストのみ更新）
+    const emailNoteEl = $('email-stock-status-note');
+    if (emailNoteEl) {
+      const hasTotalM = isNum(inp.totalMarketSize) && inp.totalMarketSize >= 0;
+      const hasTargetM = isNum(inp.targetMarketSize) && inp.targetMarketSize >= 0;
+      const mktCeil = hasTotalM && hasTargetM
+        ? Math.min(inp.totalMarketSize, inp.targetMarketSize)
+        : (hasTargetM ? inp.targetMarketSize : (hasTotalM ? inp.totalMarketSize : Infinity));
+      const notes = [];
+      if (!isNum(inp.emailFitUniqueCustomers) && isNum(inp.emailListCount) && inp.emailListCount > 0) {
+        const estRatio = inp.customerType === 'BtoB' ? 50 : 70;
+        notes.push(`適合ユニーク数未入力のため配信総数の暫定${estRatio}%を適合母数として仮定中`);
+      }
+      if (mktCeil < Infinity && (
+        (isNum(inp.emailFitUniqueCustomers) && inp.emailFitUniqueCustomers > mktCeil) ||
+        (isNum(inp.emailListCount) && inp.emailListCount > mktCeil)
+      )) {
+        notes.push(`販売対象市場上限（${fmtInt(mktCeil)}件）でユニーク顧客プールを上限制御中`);
+      }
+      if (ch.includes('existing_upsell') && inp.emailRelationship === 'existing') {
+        notes.push('関係性「既存取引」かつ「既存顧客への追加販売」選択中のため重複顧客数をメールプールから自動控除中');
+      }
+      emailNoteEl.textContent = notes.join(' ／ ');
     }
 
     // Web広告と採算分析の連携状態
@@ -1180,6 +1378,11 @@
               <span>既存顧客からの累計獲得</span>
               <strong>${scRes.isInsufficient ? '—' : fmtDec1(scRes.cumulativeExistingActual) + ' 件'}</strong>
             </div>
+            ${(scRes.channelBase.emailInitialPool > 0 || (state.inputs.channels || []).includes('email')) ? `
+            <div class="sc-metric-row">
+              <span>メール保有リスト接触累計</span>
+              <strong>${scRes.isInsufficient ? '—' : `${fmtDec1(scRes.cumEmailContacted)} 件（残 ${fmtInt(Math.round(scRes.remainingEmailStock))} 件）`}</strong>
+            </div>` : ''}
             <div class="sc-metric-row" style="align-items:center;">
               <span>新規チャネル基準獲得</span>
               <span class="cond-input-wrap">
@@ -1205,9 +1408,23 @@
 
     $('condition-scenario-cards').innerHTML = cardsHtml;
 
-    // 予測条件一覧テーブル（初期行は簡潔に保ち、詳細根拠は [info] ボタンで展開）
+    // 予測条件一覧テーブル（選択チャネル・入力条件に関連する項目のみ表示し、詳細根拠は [根拠] ボタンで展開）
     const props = result.proposalBundle.proposals;
-    const rowsHtml = Object.keys(props).map((pKey) => {
+    const allPropKeys = Object.keys(props);
+    const visiblePropKeys = allPropKeys.filter((pKey) => {
+      const prop = props[pKey];
+      const anyRowOv = Engine.SCENARIO_KEYS.some((sc) => result.overrideFlags[pKey][sc]);
+      return prop.isRelevant || anyRowOv;
+    });
+    const hiddenPropCount = allPropKeys.length - visiblePropKeys.length;
+    const filterNoteEl = $('conditions-filter-note');
+    if (filterNoteEl) {
+      filterNoteEl.textContent = hiddenPropCount > 0
+        ? `選択中の販売チャネル・設定条件に関連する ${visiblePropKeys.length} 項目を表示しています（未選択チャネル等の ${hiddenPropCount} 項目は非表示）。`
+        : `設定条件に該当する ${visiblePropKeys.length} 項目を表示しています。`;
+    }
+
+    const rowsHtml = visiblePropKeys.map((pKey) => {
       const prop = props[pKey];
       const anyRowOv = Engine.SCENARIO_KEYS.some((sc) => result.overrideFlags[pKey][sc]);
       const isExpanded = !!state.expandedRationales[pKey];
@@ -2126,7 +2343,9 @@
       '新規契約数(件)',
       'うち事前引合初期獲得(件)',
       'うち既存顧客獲得(件)',
-      'うち新規チャネル獲得(件)',
+      'うち新規チャネル獲得計(件)',
+      'うち新規メール獲得(件)',
+      'うち新規継続チャネル獲得(件)',
       'うち紹介・口コミ獲得(件)',
       '解約数(件)',
       '純増減数(件)',
@@ -2154,7 +2373,7 @@
             m.index,
             m.month,
             isNum(res.inputs.monthlyPrice) ? res.inputs.monthlyPrice : '未入力',
-            '推定不能', '推定不能', '推定不能', '推定不能', '推定不能',
+            '推定不能', '推定不能', '推定不能', '推定不能', '推定不能', '推定不能', '推定不能',
             '推定不能', '推定不能', '推定不能', '推定不能', '推定不能',
             '推定不能', '推定不能', '未設定', '未設定', '未設定'
           ]);
@@ -2170,6 +2389,8 @@
             round1Num(m.newBreakdown.prelaunch),
             round1Num(m.newBreakdown.existing),
             round1Num(m.newBreakdown.external),
+            round1Num(m.newBreakdown.email ?? 0),
+            round1Num(m.newBreakdown.flowExternal ?? m.newBreakdown.external),
             round1Num(m.newBreakdown.referral),
             round1Num(m.churn),
             round1Num(m.net),
@@ -2232,10 +2453,11 @@
       ['C.既存顧客・販売基盤', '事前問い合わせ / 購入意向 / テスト導入', `${optVal(inp.preInquiries, '件')} / ${optVal(inp.purchaseIntentCount, '件')} / ${optVal(inp.pilotCount, '件')}`],
       ['C.既存顧客・販売基盤', '市場認知度', inp.brandAwareness],
       ['D.販売・マーケティング', '選択販売チャネル', (inp.channels || []).join('・') || '未選択'],
-      ['D.販売・マーケティング', '営業担当者数 / 月間営業件数', `${optVal(inp.salesReps, '名')} / ${optVal(inp.monthlySalesCalls, '件')}`],
-      ['D.販売・マーケティング', 'メール配信可能数 / 月間広告予算', `${optVal(inp.emailListCount, '件')} / ${optVal(inp.monthlyAdBudget, '円')}`],
-      ['D.販売・マーケティング', 'Web訪問数 / 問い合わせ数 / 無料体験登録数', `${optVal(inp.monthlyWebVisits, 'UU')} / ${optVal(inp.monthlyWebInquiries, '件')} / ${optVal(inp.monthlyFreeTrials, '件')}`],
-      ['D.販売・マーケティング', '年間セミナー回数 / 1回見込リード数 / 販売代理店数 / 今後の方針', `${optVal(inp.annualSeminars, '回')} / ${optVal(inp.seminarLeadsPerEvent, '件')} / ${optVal(inp.partnerCount, '社')} / ${inp.activityTrend}`],
+      ['D.販売・マーケティング', '営業アプローチ基準 / 担当者数 / 月間営業件数', `${inp.directSalesApproachType || 'cold_prospect'} / ${optVal(inp.salesReps, '名')} / ${optVal(inp.monthlySalesCalls, '件')}`],
+      ['D.販売・マーケティング', 'メール関係性 / 適合ユニーク顧客数 / 配信総数 / 月間接触数 / 月間追加数', `${inp.emailRelationship || 'unknown'} / ${optVal(inp.emailFitUniqueCustomers, '件')} / ${optVal(inp.emailListCount, '件')} / ${optVal(inp.emailMonthlyContactCount, '件')} / ${optVal(inp.emailMonthlyNewAdditions, '件')}`],
+      ['D.販売・マーケティング', 'Web広告 月間予算 / 想定CPL（入力値）', `${optVal(inp.monthlyAdBudget, '円')} / ${optVal(inp.monthlyAdCpl, '円')}`],
+      ['D.販売・マーケティング', 'Web訪問数 / 問い合わせ数・種別 / 無料体験登録数', `${optVal(inp.monthlyWebVisits, 'UU')} / ${optVal(inp.monthlyWebInquiries, '件')}（${inp.webInquiryType || 'mixed'}） / ${optVal(inp.monthlyFreeTrials, '件')}`],
+      ['D.販売・マーケティング', '年間セミナー回数 / 1回見込リード数 / 販売代理店数 / 立ち上がり期間 / 活動方針・計画増減率', `${optVal(inp.annualSeminars, '回')} / ${optVal(inp.seminarLeadsPerEvent, '件')} / ${optVal(inp.partnerCount, '社')} / ${inp.rampUpMonths || 'unknown'} / ${inp.activityTrend}（${optVal(inp.customActivityGrowthRate, '%')}）`],
       ['E.サービス特性', '利用頻度 / 業務依存度 / 利用範囲 / 導入容易さ / 乗換容易さ', `${inp.usageFrequency} / ${inp.businessDependency} / ${inp.usageScope} / ${inp.easeOfAdoption} / ${inp.easeOfSwitchingOut}`],
       ['E.サービス特性', 'データ蓄積 / 需要継続性 / 機能優位性 / 効果明確さ / サポート', `${inp.dataAccumulation} / ${inp.demandContinuity} / ${inp.functionalAdvantage} / ${inp.clarityOfEffect} / ${inp.hasOnboardingSupport}`],
       ['F.類似サービス実績', '対象顧客数 / 初年度新規 / 月平均新規 / 解約率 / 体験転換率', `${optVal(inp.simTargetCustomers)} / ${optVal(inp.simFirstYearNew)} / ${optVal(inp.simMonthlyNew)} / ${optVal(inp.simChurnRate, '%')} / ${optVal(inp.simTrialConvRate, '%')}`],
@@ -2388,6 +2610,9 @@
 
         if (key === 'hasFreeTrial') {
           syncFreeTrialSelectState();
+        }
+        if (key === 'activityTrend') {
+          syncActivityTrendState();
         }
         if (key === 'existingCustomers' || key === 'fitExistingCustomers') {
           renderChannelConditionalFields();

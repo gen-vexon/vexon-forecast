@@ -99,68 +99,146 @@
       basisType: BASIS_TYPES.STATISTICS
     },
 
+    firstpagesage_b2b_saas_funnel: {
+      id: 'firstpagesage_b2b_saas_funnel',
+      name: 'BtoB SaaS チャネル別・検討段階別ファネル転換率ベンチマーク',
+      valueOrRange: 'BtoB SaaS全体段階別平均：Lead→MQL 39% / MQL→SQL 38% / SQL→Opportunity(見積・契約書提示) 42% / Opportunity→Closed(成約) 37%（段階乗算の参考通算：Lead→成約 2.30%、MQL→成約 5.89%、SQL→成約 15.54%）｜チャネル別段階乗算Lead→成約：SEO 3.69%（訪問→Lead 2.1%、MQL→成約 9.00%）、PPC(検索広告) 1.24%（訪問→Lead 0.7%、MQL→成約 3.46%）、メール 3.04%（MQL→成約 7.07%）、ウェビナー 2.88%｜規模別 Opportunity→成約：小規模 46%・中小 39%・中堅 35%・大企業 31%',
+      sourceName: 'First Page Sage「B2B SaaS Funnel Conversion Benchmarks」／「Sales Funnel Conversion Rate Benchmarks: 2026 Report」',
+      sourceUrl: 'https://firstpagesage.com/seo-blog/b2b-saas-funnel-conversion-benchmarks-fc/',
+      surveyPeriod: '2025年6月11日更新（10年間データ）および2026年8月10日更新（2017〜2025年データ）',
+      surveyTarget: '主に年商1,000万〜1億ドルのBtoB SaaS企業 50社超（2026年全業種版はBtoB 65%・BtoC 20%・混合 15%）',
+      definition: 'Lead＝連絡先を送信した非スパム見込客（資料DL・メルマガ登録等を含む初期段階）、MQL＝ターゲット適合かつ購買関心を示した見込客、SQL＝価格・仕様を確認し営業担当と商談中の見込客、Opportunity＝契約書・見積提示済案件。',
+      notes: 'マーケティング支援会社の顧客実績に基づく平均値であり、一定の組織規模・運用体制が前提です。また各段階の平均転換率を乗算した通算値は直接観測された中央値ではないため、本ツールで乗算値や検討段階別補正値を用いる際は「外部統計を参考にした推定値」として区別します。',
+      basisType: BASIS_TYPES.STATISTICS
+    },
+
+    mailchimp_getresponse_email: {
+      id: 'mailchimp_getresponse_email',
+      name: 'オプトインメール配信の平均クリック率（CTR）統計',
+      valueOrRange: 'Mailchimp全業種平均クリック率：2.62%（Business & Finance 2.78%、Education 3.02%、Ecommerce 1.74%、購読解除率 0.22%）／ GetResponse全業種平均CTR：3.25%（ニュースレター 3.84%、自動トリガーメール 5.02%）',
+      sourceName: 'Mailchimp「Email Marketing Benchmarks」／ GetResponse「Email Marketing Benchmarks (2024 Report)」',
+      sourceUrl: 'https://mailchimp.com/resources/email-marketing-benchmarks/',
+      surveyPeriod: 'Mailchimp公開ベンチマーク（1,000件以上配信）／ GetResponse 2023年通年（44億通超・500件以上アクティブ配信者）',
+      surveyTarget: '配信許諾（オプトイン）済みの購読者・顧客リストに対する一斉キャンペーン・メルマガ配信',
+      definition: '配信到達メール数を分母とするクリック率（CTR）。開封率（約35〜40%）はApple Mail Privacy Protection等の自動開封による影響を受けるため予測には不使用。',
+      notes: 'メールのクリックはWebページ閲覧（訪問）であり、導入相談や商談（SQL）そのものではありません。クリック後の問い合わせ・リード化、およびその後の契約転換率を区別して適用します。',
+      basisType: BASIS_TYPES.STATISTICS
+    },
+
+    belkins_cold_email_2026: {
+      id: 'belkins_cold_email_2026',
+      name: 'BtoB 新規開拓（コールド）メール返信率・フォローアップ回数別統計',
+      valueOrRange: '総送信数あたり平均返信率：0.45%（経営者・オーナー宛 0.57%、従業員11〜50名規模 0.49%、1万名超企業 0.22%）｜ステップ別：初回返信率 0.59%（全返信の41.4%）、2〜6回目合計で全返信の58.6%（商談予約率は1〜2通目 約0.1%/通、3〜5通目 約0.2%/通、6通目以降は急減）',
+      sourceName: 'Belkins「B2B Cold Email Response Rates (2026 Study)」／「Sales Follow-Up Statistics in B2B (2026 Study)」',
+      sourceUrl: 'https://belkins.io/blog/cold-email-response-rates',
+      surveyPeriod: '2025年1月〜12月実績（2026年6月26日更新）',
+      surveyTarget: 'Belkins顧客キャンペーンのBtoB新規開拓コールドメール 7,530,489通（有効返信 34,393件）',
+      definition: '総送信メール数を分母とし、自動返信・バウンスを除いたユニーク返信数の割合（開封率トラッキングは無効化）。',
+      notes: '未接点リストへの新規開拓メールの実測値であり、既存取引先やオプトイン購読者への配信とは区別します。また同一リストへの送信反応は数回のフォローアップ（概ね3〜5ステップ）で一巡するため、同一顧客資産から毎月無期限に同率の新規獲得が続く前提とはしません。',
+      basisType: BASIS_TYPES.STATISTICS
+    },
+
+    belkins_cold_calling_2026: {
+      id: 'belkins_cold_calling_2026',
+      name: 'BtoB 電話営業（コールドコール）接続率・会話率・商談化率統計',
+      valueOrRange: '1発信あたり接続率：9.9%（ユニーク見込客1社あたり複数回架電時：24.5%）｜接続→会話率：58%｜会話→商談予約率：4.6%（上半期 6.8%・夏場 3.0%）｜発信回数あたり通し商談化率：約0.26〜0.27%（約370コールで1商談）',
+      sourceName: 'Belkins「B2B Cold Calling Benchmarks 2026」',
+      sourceUrl: 'https://belkins.io/blog/cold-calling-benchmarks',
+      surveyPeriod: '2025年1月〜12月実績（2026年6月26日公開）',
+      surveyTarget: 'BtoBアウトバウンドSDR架電 175,000コール超（NooksダイヤラーおよびHubSpotキャンペーン実績）',
+      definition: '発信回数（Dial）分母とユニーク見込客（Prospect）分母を区別して集計したBtoB新規架電ファネル。',
+      notes: '接点のない企業への新規架電統計であり、既存顧客や資料請求済リードへの個別提案とは商談化率が大きく異なります。',
+      basisType: BASIS_TYPES.STATISTICS
+    },
+
+    localiq_wordstream_ads_2026: {
+      id: 'localiq_wordstream_ads_2026',
+      name: '検索連動型広告の業種別リード獲得単価（CPL）・コンバージョン率統計',
+      valueOrRange: '全業種平均CPL：$66.69（150円換算 約10,000円、CPC $5.42・CVR 8.18%）｜法人関連：Business Services $93.69（約14,050円・CVR 4.85%）、Industrial & Commercial $75.19（約11,280円）、Education $77.48（約11,620円）｜消費者関連：Personal Services $54.60（約8,190円）、Shopping $49.40（約7,410円）、Arts & Entertainment $26.84（約4,030円）',
+      sourceName: 'LocaliQ / WordStream「Search Advertising Benchmarks for Every Industry [2026 Data]」',
+      sourceUrl: 'https://localiq.com/blog/search-advertising-benchmarks/',
+      surveyPeriod: '2026年版（Google Ads・Microsoft Ads 23業種キャンペーン実績）',
+      surveyTarget: '北米中心の検索広告運用キャンペーン（23業種）',
+      definition: '広告クリック後にフォーム送信・電話・チャット・メール等で連絡（リード化）に至った1件あたり広告費（CPL＝広告費÷獲得リード数）。有料契約獲得単価（CAC）ではない。',
+      notes: '米国中心の検索広告統計を1ドル＝150円固定基準で円換算した参考値です。日本国内の入札競合度、SNS・ディスプレイ等の媒体差、ターゲット業種により実態CPLは変動するため、自社実績CPLがある場合は直接入力を優先します。',
+      basisType: BASIS_TYPES.STATISTICS
+    },
+
+    chartmogul_gtm_2025: {
+      id: 'chartmogul_gtm_2025',
+      name: 'SaaS企業の顧客獲得ペース・新規ARR成長率・販売サイクル統計',
+      valueOrRange: '累計1,000契約到達期間：BtoB中央値 2年間（上位10%層は3か月未満、上位層11か月）／ 創業10年後にARR 1,000万ドル到達率：13% ／ 初期SaaS（ARR 100万ドル未満）の新規ビジネスARR前年比中央値：-24%（規模拡大後は中央値 +2%で安定）／ 販売サイクル：単価$25未満の約半数は7日以内、$250〜$500の約半数は30日超',
+      sourceName: 'ChartMogul「The SaaS Go-To-Market Report」',
+      sourceUrl: 'https://chartmogul.com/reports/saas-go-to-market-report/',
+      surveyPeriod: '2025年6月11日公開（2024年Q1〜2025年Q1課金・CRMデータ）',
+      surveyTarget: 'ChartMogul利用のBtoB・BtoC SaaS企業 2,500社（単価帯別はARR 30万ドル以上対象）',
+      definition: '課金実績に基づく顧客数マイルストーン到達期間、新規獲得MRRの前年同期比、およびリード作成から初回課金までの販売サイクル日数中央値。',
+      notes: '初期段階の企業でも新規ビジネス獲得の年間成長率が自動的にプラスになるとは限らないことを示しています。販売活動の拡大計画が入力されない限り、根拠のない年間プラス成長率や市場成長率の機械的加算は行いません。',
+      basisType: BASIS_TYPES.STATISTICS
+    },
+
     hypothesis_prelaunch_pipeline: {
       id: 'hypothesis_prelaunch_pipeline',
       name: 'リリース前の事前引合・意向顧客からの初期有料転換率（暫定仮説）',
-      valueOrRange: 'テスト導入: 35%〜65%（標準50%） / 購入意向あり: 20%〜50%（標準35%） / 事前問い合わせ: 8%〜22%（標準15%）',
-      sourceName: 'ツール内暫定仮説（購入意向と実購買の乖離を考慮した段階別仮定）',
+      valueOrRange: 'テスト導入: 25〜55%（標準40%） / 購入意向あり: 12〜30%（標準20%） / 事前問い合わせ: 4〜13%（標準8%）',
+      sourceName: 'ツール内暫定仮説（購入意向と実購買の乖離およびFirst Page Sage成約段階水準を参考にした段階別仮定）',
       sourceUrl: '',
-      surveyPeriod: '—（統計根拠なし・暫定仮説）',
+      surveyPeriod: '—（直接の統計根拠なし・暫定仮説）',
       surveyTarget: '販売開始前に獲得済みのテスト導入客・購入意向表明客・事前問い合わせ客',
-      definition: '各段階の見込顧客数を分母とし、販売開始後初期（主に1〜4か月目）に有料契約へ至る割合。',
-      notes: '表明された購入意向と実際の契約決裁には乖離が生じるため100%とはしません。テスト導入客と購入意向客を重複入力している場合は実態に合わせて調整が必要です。',
+      definition: '各段階のユニーク見込顧客数を分母とし、販売開始後初期（主に1〜4か月目）に有料契約へ至る割合。',
+      notes: '表明された購入意向と実際の契約決裁には乖離が生じるため控えめな転換率としています。テスト導入・購入意向・事前問い合わせおよび既存顧客追加販売の間で同一顧客を重複入力しない前提です。',
       basisType: BASIS_TYPES.HYPOTHESIS
     },
 
     hypothesis_existing_cross_sell: {
       id: 'hypothesis_existing_cross_sell',
-      name: '既存の適合取引顧客に対する追加販売（クロスセル）累計導入率（暫定仮説）',
-      valueOrRange: '適合既存顧客の 8%〜25%（標準15%、初動集中型で36か月以内に段階到達）',
+      name: '既存の適合取引顧客に対する追加販売・メール案内累計導入率（暫定仮説）',
+      valueOrRange: '直接提案等（既存顧客追加販売）累計導入率: 8%〜24%（標準15%） / 既存取引先へのメール案内累計契約率: 0.8%〜4.0%（標準2.0%）',
       sourceName: 'ツール内暫定仮説（既存顧客基盤への告知・追加提案モデル）',
       sourceUrl: '',
-      surveyPeriod: '—（統計根拠なし・暫定仮説）',
-      surveyTarget: '既存取引があり、かつ新サービスの対象条件に適合する顧客層',
-      definition: '対象サービスに適合する既存顧客数を分母とし、36か月間で累計契約に至る上限導入率。リリース直後の告知で初動集中し、未導入母数の減少に伴い新規獲得ペースは減衰する。',
-      notes: '既存顧客との取引深さ・営業接触頻度・既存業務との親和性に強く依存するため、小規模ヒアリングまたは先行案内で早期に実測値へ置き換えることを推奨します。',
+      surveyPeriod: '—（直接の統計根拠なし・暫定仮説）',
+      surveyTarget: '既存取引があり、かつ新サービスの対象条件に適合するユニーク顧客層',
+      definition: '対象サービスに適合する既存顧客数を分母とし、36か月間（または案内完了まで）に累計契約に至る割合。未導入・未接触の残存母数の減少に伴い獲得ペースは自然に減衰し、対象顧客総数を超過しません。',
+      notes: '既存顧客との取引深さ・商材の関連性に強く依存するため、一部顧客へのヒアリング等で実測値へ置き換えることを推奨します。',
       basisType: BASIS_TYPES.HYPOTHESIS
     },
 
     hypothesis_direct_sales_funnel: {
       id: 'hypothesis_direct_sales_funnel',
-      name: '直接営業（電話・訪問）の商談化率および商談→契約率（暫定仮説）',
-      valueOrRange: '営業アプローチ→商談化率: 5%〜13%（標準8%） / 商談→契約率: 12%〜28%（標準20%） / 担当者1名あたりアプローチ: 月40件仮定',
-      sourceName: 'ツール内暫定仮説（アウトバウンド営業2段階ファネル仮定）',
+      name: '既接点営業の商談化率・営業担当者あたり月間活動量仮定（暫定仮説）',
+      valueOrRange: '既接点・既存取引先提案→商談化率: 8〜25%（標準15%） / 担当者1名あたり月間活動仮定: 個別訪問・詳細提案 40件/月、架電コール数 400件/月',
+      sourceName: 'ツール内暫定仮説（担当者数のみ入力時の活動量補完・既接点提案仮定）',
       sourceUrl: '',
       surveyPeriod: '—（統計根拠なし・暫定仮説）',
-      surveyTarget: '新規見込客リストに対する電話・訪問等のアウトバウンド営業活動',
-      definition: '①商談化率＝有効商談数÷月間営業アプローチ件数、②商談契約率＝新規契約数÷有効商談数（アプローチ全体に対する通し成約率は標準で約1.6%相当）。',
-      notes: 'コールドコール中心か紹介・既存接点リストかで商談化率は数倍変動します。1か月程度のテスト営業で商談化率を計測し手動調整することを推奨します。',
+      surveyTarget: '月間営業件数が未入力で担当者数のみ入力された場合、および既接点・既存取引先向けの営業提案',
+      definition: '月間営業件数が明示されていない場合にのみ担当者数から活動量を仮置きする暫定係数、および非コールド（既接点）営業の商談化率仮説。新規開拓営業の商談化率・成約率はBelkinsおよびFirst Page Sage統計を参照して区別します。',
+      notes: '営業担当者あたりの活動件数は商材・移動有無・ツール活用で大きく変わるため、月間営業アプローチ件数を直接入力することを推奨します。',
       basisType: BASIS_TYPES.HYPOTHESIS
     },
 
     hypothesis_inbound_channels: {
       id: 'hypothesis_inbound_channels',
-      name: '問い合わせ転換率・広告獲得単価・各チャネル獲得効率・活動推移率（暫定仮説）',
-      valueOrRange: '問い合わせ契約率: 12〜28%（標準20%） / Web広告想定リード獲得単価(CPL): 標準 2,500〜45,000円（保守×1.35・積極×0.75） / 紹介発生率: 月0.15〜0.70% / 活動方針別推移: 拡大+18%・維持0%・縮小-20%（年率）',
-      sourceName: 'ツール内暫定仮説（チャネル別簡易獲得モデル・年次推移仮定）',
+      name: '販売代理店・顧客紹介・立ち上がり・活動推移・重複接触控除モデル（暫定仮説）',
+      valueOrRange: '販売代理店1社あたり月契約数: 0.10〜0.60件（標準0.30件） / 紹介発生率: 月0.10〜0.50%（標準0.25%） / 立ち上がり未指定時：保守3か月・標準/積極0か月 / 活動推移：維持・不明 0%/年、拡大（率未入力時）+10%/年、縮小（率未入力時）-15%/年 / 併用重複控除: 12%',
+      sourceName: 'ツール内暫定仮説（フロー獲得補助係数・活動方針仮定）',
       sourceUrl: '',
-      surveyPeriod: '—（統計根拠なし・暫定仮説）',
-      surveyTarget: 'Web問い合わせ、Web広告、メルマガ、セミナー、販売代理店、顧客紹介、活動方針別推移',
-      definition: '各チャネルの活動量から月間新規獲得数を推定する暫定係数、および定性方針（拡大・維持・縮小等）への年間推移率割当ルール。Web広告は「月間広告予算 ÷ 想定リード獲得単価(CPL) × 問い合わせ・リード契約率」で算定（無料体験登録者を分母とする有料転換率とは区別）。営業とWeb/広告併用時は12%の重複接触控除を適用。',
-      notes: '広告CPLや代理店稼働率、拡大方針時の年間増減率は個別事業の計画実態で大きく変動するため暫定仮説として扱います。根拠のない過大な口コミ連鎖は計上しません。',
+      surveyPeriod: '—（直接の統計根拠なし・暫定仮説）',
+      surveyTarget: '販売代理店、自然発生的な顧客紹介、立ち上がり・変化率未指定時の活動計画',
+      definition: '公開統計が直接存在しないチャネル獲得効率や未入力時の活動方針仮定。市場成長率は自社顧客獲得数へ機械的加算せず、活動量の増減計画または不明時0%成長仮定として扱います。',
+      notes: '販売代理店効率・口コミ紹介率は個別契約条件に依存するため、実績や計画値がある場合は手動調整してください。',
       basisType: BASIS_TYPES.HYPOTHESIS
     },
 
     hypothesis_service_traits_modifier: {
       id: 'hypothesis_service_traits_modifier',
-      name: 'サービス特性・市場環境による解約率・転換率のヒューリスティック補正（暫定仮説）',
-      valueOrRange: '基準値に対する相対補正幅：最大 ±25%〜30% 以内に制限',
-      sourceName: 'ツール内暫定仮説（定性評価の過大変動防止キャップ付き補正）',
+      name: 'サービス特性・市場環境による保守・積極シナリオ幅の補助調整（暫定仮説）',
+      valueOrRange: '標準シナリオは基準統計・計画値を原則そのまま維持（×1.00）、保守・積極の幅のみ最大 ±10% 以内で補助反映',
+      sourceName: 'ツール内暫定仮説（定性評価の過大変動防止モデル）',
       sourceUrl: '',
       surveyPeriod: '—（実測データによる裏付けなし・ヒューリスティック仮説）',
-      surveyTarget: '利用頻度・業務依存度・データ蓄積・乗換容易性・サポート有無・市場環境などの定性項目',
-      definition: '外部統計または類似実績の基準値に対し、定着要因（毎日利用・業務必須・継続的データ蓄積・乗換困難等）や獲得阻害要因（導入困難・競合多数・高価格等）を小幅な乗数として反映する補正ルール。',
-      notes: '主観的な定性評価によって予測値が極端に変動することを防ぐため、補正合計には上下限キャップを設けています。',
+      surveyTarget: '利用頻度・業務依存度・データ蓄積・導入難易度・競合状況・認知度などの定性項目',
+      definition: '定性的な自己評価の重ね掛けによって標準シナリオの数値が根拠なく上下に振れるのを防ぐため、標準値は基準データそのまま（×1.00）を維持し、定性リスク要因は保守/積極シナリオの変動幅と優先確認項目の提示に反映します。',
+      notes: '定性評価は予測解釈・優先調査項目の選定材料として活用し、標準予測の統計基準や類似実績を歪めない方針としています。',
       basisType: BASIS_TYPES.HYPOTHESIS
     }
   };
@@ -366,6 +444,224 @@
     return { conservative: 0.030, standard: 0.045, aggressive: 0.060, label: '4.5%（カード不要・標準時の参考値）' };
   }
 
+  /**
+   * 配信先との関係性に基づくメール接触顧客あたりの契約転換率（%）
+   */
+  function getBaselineEmailConversion(relationship) {
+    if (relationship === 'cold') {
+      return {
+        conservative: 0.03,
+        standard: 0.08,
+        aggressive: 0.18,
+        basisType: BASIS_TYPES.STAT_ESTIMATE,
+        secondaryBasis: null,
+        benchmarkIds: ['belkins_cold_email_2026', 'firstpagesage_b2b_saas_funnel'],
+        tierLabel: '新規開拓（コールド）メール（Belkins 2026 平均返信率0.45%・商談傾向 × First Page Sage SQL→成約15.5%参考）'
+      };
+    }
+    if (relationship === 'opt_in') {
+      return {
+        conservative: 0.25,
+        standard: 0.60,
+        aggressive: 1.20,
+        basisType: BASIS_TYPES.STAT_ESTIMATE,
+        secondaryBasis: null,
+        benchmarkIds: ['mailchimp_getresponse_email', 'firstpagesage_b2b_saas_funnel', 'belkins_cold_email_2026'],
+        tierLabel: '既接点・メルマガ購読者リスト（Mailchimp 2.62% / GetResponse 3.25% CTR・First Page Sageメール経由成約率参考）'
+      };
+    }
+    if (relationship === 'existing') {
+      return {
+        conservative: 0.80,
+        standard: 2.00,
+        aggressive: 4.00,
+        basisType: BASIS_TYPES.HYPOTHESIS,
+        secondaryBasis: BASIS_TYPES.STAT_ESTIMATE,
+        benchmarkIds: ['hypothesis_existing_cross_sell', 'mailchimp_getresponse_email'],
+        tierLabel: '既存取引先へのメール案内（統計直接裏付けなし・暫定仮説）'
+      };
+    }
+    return {
+      conservative: 0.12,
+      standard: 0.35,
+      aggressive: 0.75,
+      basisType: BASIS_TYPES.STAT_ESTIMATE,
+      secondaryBasis: BASIS_TYPES.HYPOTHESIS,
+      benchmarkIds: ['mailchimp_getresponse_email', 'belkins_cold_email_2026', 'firstpagesage_b2b_saas_funnel'],
+      tierLabel: '関係性不明リスト（既接点メルマガ基準と新規開拓メール基準の中間推定値）'
+    };
+  }
+
+  /**
+   * Web問い合わせ種別に基づく契約率（%）
+   */
+  function getBaselineWebInquiryConversion(inquiryType) {
+    if (inquiryType === 'content_download') {
+      return {
+        conservative: 2.0,
+        standard: 3.7,
+        aggressive: 6.0,
+        basisType: BASIS_TYPES.STAT_ESTIMATE,
+        secondaryBasis: null,
+        benchmarkIds: ['firstpagesage_b2b_saas_funnel'],
+        tierLabel: '資料ダウンロード・初期リード中心（First Page Sage SEO Lead→成約 3.69%参考）'
+      };
+    }
+    if (inquiryType === 'contact_demo') {
+      return {
+        conservative: 7.0,
+        standard: 12.0,
+        aggressive: 18.0,
+        basisType: BASIS_TYPES.STAT_ESTIMATE,
+        secondaryBasis: null,
+        benchmarkIds: ['firstpagesage_b2b_saas_funnel'],
+        tierLabel: '導入相談・見積・デモ依頼中心（First Page Sage SEO MQL→成約 9.0%〜SQL→成約 17.6%参考）'
+      };
+    }
+    return {
+      conservative: 3.5,
+      standard: 6.0,
+      aggressive: 10.0,
+      basisType: BASIS_TYPES.STAT_ESTIMATE,
+      secondaryBasis: null,
+      benchmarkIds: ['firstpagesage_b2b_saas_funnel'],
+      tierLabel: '一般問い合わせ・資料請求混在（First Page Sage SEO Lead→成約 3.69%〜MQL→成約 9.00%参考）'
+    };
+  }
+
+  /**
+   * 直接営業のアプローチ種別・対象顧客規模に基づく商談化率と商談成約率（%）
+   */
+  function getBaselineDirectSalesRates(approachType, customerScale) {
+    let meeting;
+    if (approachType === 'cold_dial') {
+      meeting = {
+        conservative: 0.15,
+        standard: 0.27,
+        aggressive: 0.55,
+        basisType: BASIS_TYPES.STAT_ESTIMATE,
+        benchmarkIds: ['belkins_cold_calling_2026'],
+        tierLabel: '新規架電コール数分母（Belkins 2026：接続9.9%×会話58%×商談4.6% ≒ 0.27%/コール）'
+      };
+    } else if (approachType === 'warm_contact') {
+      meeting = {
+        conservative: 8.0,
+        standard: 15.0,
+        aggressive: 25.0,
+        basisType: BASIS_TYPES.HYPOTHESIS,
+        benchmarkIds: ['hypothesis_direct_sales_funnel'],
+        tierLabel: '既接点・紹介・既存取引先への個別提案分母（暫定仮説）'
+      };
+    } else {
+      meeting = {
+        conservative: 0.7,
+        standard: 1.8,
+        aggressive: 3.5,
+        basisType: BASIS_TYPES.STAT_ESTIMATE,
+        benchmarkIds: ['belkins_cold_calling_2026'],
+        tierLabel: '新規ユニーク営業先顧客数分母（Belkins 2026：複数回架電時接続24.5%×会話58%×商談化・序列平均参考）'
+      };
+    }
+
+    let close;
+    if (customerScale === 'enterprise') {
+      close = {
+        conservative: 7.5,
+        standard: 11.5,
+        aggressive: 16.5,
+        tierLabel: '大企業向け SQL→成約（First Page Sage SQL→Opp 36% × Opp→成約 31% ＝ 11.2%参考）'
+      };
+    } else if (customerScale === 'small' || customerScale === 'individual') {
+      close = {
+        conservative: 12.0,
+        standard: 18.0,
+        aggressive: 25.0,
+        tierLabel: '小規模事業者向け SQL→成約（First Page Sage SQL→Opp 40% × Opp→成約 46% ＝ 18.4%参考）'
+      };
+    } else {
+      close = {
+        conservative: 10.0,
+        standard: 15.5,
+        aggressive: 22.0,
+        tierLabel: 'BtoB標準 SQL→成約（First Page Sage全体 SQL→Opp 42% × Opp→成約 37% ＝ 15.54%参考）'
+      };
+    }
+    close.basisType = BASIS_TYPES.STAT_ESTIMATE;
+    close.benchmarkIds = ['firstpagesage_b2b_saas_funnel'];
+
+    return { meeting, close };
+  }
+
+  /**
+   * LocaliQ / WordStream 2026 および First Page Sage に基づくWeb広告CPL・リード契約率基準
+   */
+  function getBaselineAdCplAndConversion(customerType) {
+    let cpl;
+    if (customerType === 'BtoB') {
+      cpl = {
+        conservative: 21000,
+        standard: 14000,
+        aggressive: 10000,
+        rawUsd: 93.69,
+        tierLabel: '法人関連検索広告（LocaliQ/WordStream 2026 Business Services $93.69・150円換算 約14,050円）'
+      };
+    } else if (customerType === 'BtoC') {
+      cpl = {
+        conservative: 13000,
+        standard: 8000,
+        aggressive: 5000,
+        rawUsd: 54.60,
+        tierLabel: '消費者向け検索広告（LocaliQ/WordStream 2026 Personal Services $54.60・Shopping $49.40 150円換算 約7,400〜8,200円）'
+      };
+    } else {
+      cpl = {
+        conservative: 16000,
+        standard: 10000,
+        aggressive: 7000,
+        rawUsd: 66.69,
+        tierLabel: '全業種検索広告平均（LocaliQ/WordStream 2026 全業種平均 $66.69・150円換算 約10,000円）'
+      };
+    }
+    cpl.basisType = BASIS_TYPES.STAT_ESTIMATE;
+    cpl.benchmarkIds = ['localiq_wordstream_ads_2026'];
+
+    const leadConv = customerType === 'BtoC'
+      ? {
+          conservative: 1.2,
+          standard: 2.5,
+          aggressive: 4.5,
+          basisType: BASIS_TYPES.STAT_ESTIMATE,
+          secondaryBasis: BASIS_TYPES.HYPOTHESIS,
+          benchmarkIds: ['firstpagesage_b2b_saas_funnel'],
+          tierLabel: '広告リードからの契約率（BtoB PPC 1.24%〜3.46%参考＋BtoC短期決裁傾向）'
+        }
+      : {
+          conservative: 0.8,
+          standard: 1.5,
+          aggressive: 3.0,
+          basisType: BASIS_TYPES.STAT_ESTIMATE,
+          secondaryBasis: null,
+          benchmarkIds: ['firstpagesage_b2b_saas_funnel'],
+          tierLabel: '広告リードからの契約率（First Page Sage PPC Lead→成約 1.24%〜MQL→成約 3.46%参考）'
+        };
+
+    return { cpl, leadConv };
+  }
+
+  /**
+   * セミナー・展示会見込客からの契約率（%）
+   */
+  function getBaselineSeminarConversion() {
+    return {
+      conservative: 1.5,
+      standard: 2.9,
+      aggressive: 5.0,
+      basisType: BASIS_TYPES.STAT_ESTIMATE,
+      benchmarkIds: ['firstpagesage_b2b_saas_funnel'],
+      tierLabel: 'First Page Sage ウェビナー Lead→成約（2.88%）参考'
+    };
+  }
+
   function round2(v) {
     return Math.round(v * 100) / 100;
   }
@@ -378,7 +674,12 @@
     BENCHMARKS,
     getBaselineMonthlyChurn,
     getBaselineTrialConversion,
-    getVisitorToTrialRates
+    getVisitorToTrialRates,
+    getBaselineEmailConversion,
+    getBaselineWebInquiryConversion,
+    getBaselineDirectSalesRates,
+    getBaselineAdCplAndConversion,
+    getBaselineSeminarConversion
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = global.VexonBenchmarks;

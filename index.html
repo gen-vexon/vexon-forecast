@@ -328,6 +328,34 @@
                 <option value="expand">拡大（段階的に増強）</option>
               </select>
             </label>
+            <label class="field" id="wrap-customActivityGrowthRate" hidden>
+              <span class="field-label">
+                <span>年間活動増減率（計画）</span>
+                <span class="info-tip" tabindex="0" title="拡大・縮小の計画値がある場合のみ入力してください（縮小時は負数、例 -20）。未入力時は標準シナリオを0%/年として試算します。">
+                  <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
+                </span>
+              </span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="text" autocomplete="off" spellcheck="false"
+                  data-field="customActivityGrowthRate" data-num="optional" data-min="-80" data-max="200" data-decimals="1" data-allow-negative="true" placeholder="未入力">
+                <span class="num-unit">%/年</span>
+              </div>
+            </label>
+            <label class="field">
+              <span class="field-label">
+                <span>販売活動の立ち上がり期間</span>
+                <span class="info-tip" tabindex="0" title="体制構築・認知浸透により継続獲得活動が定常稼働に達するまでの期間です。不明時は初期立ち上がり期間を暫定設定します。">
+                  <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
+                </span>
+              </span>
+              <select data-field="rampUpMonths">
+                <option value="unknown">不明（ツール暫定仮説）</option>
+                <option value="0">0か月（初月から100%稼働）</option>
+                <option value="3">3か月</option>
+                <option value="6">6か月</option>
+                <option value="12">12か月</option>
+              </select>
+            </label>
           </div>
           <p class="inline-notice">
             <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-info"/></svg>
@@ -781,6 +809,7 @@
           <!-- 3シナリオの獲得構造サマリー -->
           <div class="scenario-strip" id="condition-scenario-cards"></div>
 
+          <p class="acc-note" id="conditions-filter-note"></p>
           <!-- 予測条件一覧テーブル -->
           <div class="table-wrap">
             <table class="cond-table" id="conditions-table"></table>
