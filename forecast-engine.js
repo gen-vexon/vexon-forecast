@@ -16,6 +16,42 @@
     INSUFFICIENT: '推定不能'
   };
   const BENCHMARKS = BM_LIB ? BM_LIB.BENCHMARKS : {};
+  const HYP = BM_LIB && BM_LIB.HYPOTHESIS_DEFAULTS ? BM_LIB.HYPOTHESIS_DEFAULTS : {
+    prelaunchRates: {
+      pilot: { conservative: 0.25, standard: 0.40, aggressive: 0.55 },
+      intent: { conservative: 0.12, standard: 0.20, aggressive: 0.30 },
+      preInquiry: { conservative: 0.04, standard: 0.08, aggressive: 0.13 }
+    },
+    existingCrossSellRate: { conservative: 8.0, standard: 15.0, aggressive: 25.0 },
+    existingPoolFallbackRatio: 0.50,
+    provisionalEmailListFitRatio: 0.50,
+    emailDefaultRolloutMonths: 3,
+    emailFollowupMonthlyWeights: [0.40, 0.28, 0.20, 0.12],
+    partnerMonthlyWins: { conservative: 0.15, standard: 0.30, aggressive: 0.60 },
+    referralMonthlyRate: { conservative: 0.10, standard: 0.25, aggressive: 0.50 },
+    rampUpMonths: {
+      BtoB: { conservative: 6, standard: 3, aggressive: 1 },
+      default: { conservative: 5, standard: 2, aggressive: 1 }
+    },
+    activityTrend: {
+      maintain: { conservative: 0, standard: 0, aggressive: 0 },
+      expand: { conservative: 0, standard: 0, aggressive: 10 },
+      shrink: { conservative: -20, standard: -10, aggressive: 0 },
+      unknown: { conservative: -10, standard: 0, aggressive: 5 }
+    },
+    salesRepMonthlyActivity: { cold_dial: 400, cold_prospect: 40, warm_contact: 40 },
+    seminarLeadsPerEvent: { BtoB: 15, BtoC: 25, default: 20 },
+    webVisitToInquiryRate: { conservative: 0.008, standard: 0.012, aggressive: 0.018 },
+    channelOverlapDiscountRate: 0.12,
+    provisionalFallbackMonthlyWins: {
+      BtoB: 4, BtoC: 15, default: 6,
+      conservativeMult: 0.5, standardMult: 1.0, aggressiveMult: 1.6
+    },
+    leadTime: {
+      enterpriseLag: 1.5, smbLag: 0.5, hardAdoptionLag: 0.5,
+      postTrialNoCardLag: 0.5, consExtraBtoB: 1.0, consExtraOther: 0.5, aggReduction: 0.5
+    }
+  };
 
   const SCENARIO_KEYS = ['conservative', 'standard', 'aggressive'];
   const SCENARIO_META = {
@@ -309,7 +345,7 @@
       };
     }
     if (hasTotal) {
-      const rawPool = Math.round(inputs.existingCustomers * 0.5);
+      const rawPool = Math.round(inputs.existingCustomers * HYP.existingPoolFallbackRatio);
       return {
         pool: Math.min(rawPool, ceiling),
         rawPool,
@@ -317,7 +353,7 @@
         known: true,
         estimatedFit: true,
         exceedsMarket: inputs.existingCustomers > ceiling,
-        note: '既存取引顧客数のうち暫定50%を対象と仮定（適合顧客数未入力）'
+        note: `既存取引顧客数のうち暫定${Math.round(HYP.existingPoolFallbackRatio * 100)}%を対象と仮定（適合顧客数未入力）`
       };
     }
     return { pool: null, rawPool: null, known: false, exceedsMarket: false, note: '既存顧客数未入力' };
@@ -325,8 +361,10 @@
 
   /**
    * メール配信先の対象適合ユニーク顧客母数（配信総数と契約単位の適合顧客数を分離・市場上限整合）
+   * ※適合ユニーク顧客数が未入力かつ配信総数のみ入力されている場合、通常試算では推定不能扱いとし、
+   *   利用者が明示的に暫定仮説を採用した場合のみ暫定50%仮定を使用する。
    */
-  function resolveEmailCustomerPool(inputs, marketCeiling, exPoolInfo) {
+  function resolveEmailCustomerPool(inputs, marketCeiling) {
     const ceiling = isNum(marketCeiling) ? marketCeiling : resolveMarketCeiling(inputs).marketCeiling;
     const channels = Array.isArray(inputs.channels) ? inputs.channels : [];
     const hasList = isNum(inputs.emailListCount);
@@ -338,16 +376,17 @@
         pool: null,
         rawUnique: null,
         rawListCount: null,
-        estimatedFromList: false,
+        missingFitFromListOnly: false,
+        usedProvisionalFromList: false,
         exceedsMarket: false,
-        overlapsExistingUpsell: false,
-        deductedOverlapCount: 0,
+        hasExistingChannelCoexistence: false,
+        exceedsTotalExistingSum: false,
         note: 'メール配信先数未入力'
       };
     }
 
     let rawUnique = 0;
-    let estimatedFromList = false;
+    let usedProvisionalFromList = false;
     let baseNote = '';
 
     if (hasFit) {
@@ -357,12 +396,23 @@
       if (inputs.emailListCount === 0) {
         rawUnique = 0;
         baseNote = 'メール配信リスト0件';
+      } else if (inputs.adoptProvisionalFallback) {
+        rawUnique = Math.round(inputs.emailListCount * HYP.provisionalEmailListFitRatio);
+        usedProvisionalFromList = true;
+        baseNote = `メール配信総数 ${inputs.emailListCount}件の暫定${Math.round(HYP.provisionalEmailListFitRatio * 100)}%（適合ユニーク数未入力のため暫定仮説を採用）`;
       } else {
-        // 適合ユニーク顧客数未入力時：BtoBは同一組織の複数宛先・対象外混在を考慮し暫定50%、BtoC/未選択は70%を適合ユニーク顧客と仮定
-        const ratio = inputs.customerType === 'BtoB' ? 0.5 : 0.7;
-        rawUnique = Math.round(inputs.emailListCount * ratio);
-        estimatedFromList = true;
-        baseNote = `メールリスト総数 ${inputs.emailListCount}件の暫定${Math.round(ratio * 100)}%（適合ユニーク数未入力）`;
+        return {
+          known: false,
+          pool: 0,
+          rawUnique: null,
+          rawListCount: inputs.emailListCount,
+          missingFitFromListOnly: true,
+          usedProvisionalFromList: false,
+          exceedsMarket: inputs.emailListCount > ceiling,
+          hasExistingChannelCoexistence: channels.includes('existing_upsell') && inputs.emailRelationship === 'existing',
+          exceedsTotalExistingSum: false,
+          note: '適合ユニーク顧客数未入力（配信総数のみでは通常試算の対象母数を確定不可）'
+        };
       }
     }
 
@@ -370,13 +420,15 @@
     const marketCapped = Math.min(rawUnique, ceiling);
 
     let effectivePool = marketCapped;
-    let overlapsExistingUpsell = false;
-    let deductedOverlapCount = 0;
-    if (channels.includes('existing_upsell') && inputs.emailRelationship === 'existing' && exPoolInfo && exPoolInfo.known && isNum(exPoolInfo.pool)) {
-      overlapsExistingUpsell = true;
-      deductedOverlapCount = Math.min(marketCapped, exPoolInfo.pool);
-      effectivePool = Math.max(0, marketCapped - deductedOverlapCount);
+    if (inputs.emailRelationship === 'existing' && isNum(inputs.existingCustomers) && inputs.existingCustomers >= 0) {
+      effectivePool = Math.min(marketCapped, inputs.existingCustomers);
     }
+
+    const hasExistingChannelCoexistence = channels.includes('existing_upsell') && inputs.emailRelationship === 'existing';
+    const exceedsTotalExistingSum = hasExistingChannelCoexistence &&
+      isNum(inputs.existingCustomers) &&
+      isNum(inputs.fitExistingCustomers) &&
+      (inputs.fitExistingCustomers + rawUnique > inputs.existingCustomers);
 
     return {
       known: true,
@@ -384,10 +436,11 @@
       marketCappedPool: marketCapped,
       rawUnique,
       rawListCount: hasList ? inputs.emailListCount : null,
-      estimatedFromList,
+      missingFitFromListOnly: false,
+      usedProvisionalFromList,
       exceedsMarket: rawExceedsMarket,
-      overlapsExistingUpsell,
-      deductedOverlapCount,
+      hasExistingChannelCoexistence,
+      exceedsTotalExistingSum,
       note: baseNote
     };
   }
@@ -399,7 +452,7 @@
     const channels = Array.isArray(inputs.channels) ? inputs.channels : [];
     const { marketCeiling } = resolveMarketCeiling(inputs);
     const exPool = resolveExistingCustomerPool(inputs, marketCeiling);
-    const emailPool = resolveEmailCustomerPool(inputs, marketCeiling, exPool);
+    const emailPool = resolveEmailCustomerPool(inputs, marketCeiling);
 
     const hasPositivePrelaunch =
       (isNum(inputs.pilotCount) && inputs.pilotCount > 0) ||
@@ -419,11 +472,20 @@
       channels.includes('direct_sales') && isNum(activeDirectVal) && activeDirectVal > 0;
 
     const emailContactBlocked = channels.includes('email') && inputs.emailMonthlyContactCount === 0;
-    const hasPositiveEmail =
+    const emailHasAdditions = isNum(inputs.emailMonthlyNewAdditions) && inputs.emailMonthlyNewAdditions > 0;
+    const partialEmailMissingFit = channels.includes('email') && emailPool.missingFitFromListOnly && !emailContactBlocked;
+
+    const hasPositiveEmailFromConfirmedPool =
       channels.includes('email') &&
       !emailContactBlocked &&
-      ((emailPool.known && emailPool.pool > 0) ||
-        (isNum(inputs.emailMonthlyNewAdditions) && inputs.emailMonthlyNewAdditions > 0));
+      ((emailPool.known && !emailPool.usedProvisionalFromList && emailPool.pool > 0) || emailHasAdditions);
+
+    const hasPositiveEmailFromProvisionalPool =
+      channels.includes('email') &&
+      !emailContactBlocked &&
+      emailPool.known &&
+      emailPool.usedProvisionalFromList &&
+      emailPool.pool > 0;
 
     const hasPositiveAds =
       channels.includes('web_ads') &&
@@ -453,7 +515,7 @@
       (channels.includes('web_ads') && isNum(inputs.monthlyAdBudget)) ||
       (channels.includes('seminar') && isNum(inputs.annualSeminars)) ||
       (channels.includes('partner') && isNum(inputs.partnerCount)) ||
-      (channels.includes('email') && (emailPool.known || isNum(inputs.emailMonthlyContactCount) || isNum(inputs.emailMonthlyNewAdditions)));
+      (channels.includes('email') && (emailPool.known || isNum(inputs.emailMonthlyContactCount) || emailHasAdditions));
 
     const hasPositiveSimilarNew =
       !hasEnteredExternalChannelInput &&
@@ -462,12 +524,12 @@
 
     const hasPrice = isNum(inputs.monthlyPrice);
 
-    const hasAnyConcretePositiveSource =
+    const hasAnyNonProvisionalSource =
       hasPositiveInitial ||
       hasPositivePrelaunch ||
       hasPositiveExisting ||
       hasPositiveDirect ||
-      hasPositiveEmail ||
+      hasPositiveEmailFromConfirmedPool ||
       hasPositiveAds ||
       hasPositiveSeo ||
       hasPositiveSeminar ||
@@ -478,18 +540,22 @@
       return {
         status: 'insufficient_data',
         missingPrice: true,
-        missingAcquisition: !hasAnyConcretePositiveSource,
-        message: !hasAnyConcretePositiveSource
+        missingAcquisition: !hasAnyNonProvisionalSource && !hasPositiveEmailFromProvisionalPool,
+        partialEmailMissingFit,
+        usedProvisionalEmailFit: Boolean(emailPool.usedProvisionalFromList),
+        message: !hasAnyNonProvisionalSource
           ? '予測を開始するには、「月額利用料金」および顧客獲得の基礎情報（既存顧客数、販売チャネルの活動量、事前引合、または類似実績）を入力してください。'
           : '売上を試算するには、「A. 基本情報」の月額利用料金（税抜・円）を入力してください。'
       };
     }
 
-    if (hasAnyConcretePositiveSource) {
+    if (hasAnyNonProvisionalSource) {
       return {
         status: 'ready',
         missingPrice: false,
         missingAcquisition: false,
+        partialEmailMissingFit,
+        usedProvisionalEmailFit: Boolean(emailPool.usedProvisionalFromList),
         message: '入力された事業基盤・販売活動情報から3シナリオを推定しました。'
       };
     }
@@ -515,7 +581,7 @@
         (emailPool.known && emailPool.pool === 0 && (!isNum(inputs.emailMonthlyNewAdditions) || inputs.emailMonthlyNewAdditions === 0))
       ) {
         explicitZeroChecks.push('メール対象・接触0件');
-      } else {
+      } else if (!hasPositiveEmailFromProvisionalPool) {
         hasUnknownSelectedChannel = true;
       }
     }
@@ -558,6 +624,8 @@
     ) {
       return {
         status: 'zero_forecast',
+        partialEmailMissingFit: false,
+        usedProvisionalEmailFit: false,
         message: '対象市場または販売活動量・類似実績が「0」として指定されているため、新規獲得0件で計算しています。'
       };
     }
@@ -565,7 +633,11 @@
     if (inputs.adoptProvisionalFallback) {
       return {
         status: 'provisional_adopted',
-        message: '顧客基盤・活動量が未入力のため、利用者が採用した参考条件（暫定仮説モデル）で試算しています。'
+        partialEmailMissingFit: false,
+        usedProvisionalEmailFit: Boolean(emailPool.usedProvisionalFromList),
+        message: emailPool.usedProvisionalFromList
+          ? `保有メール配信総数（${inputs.emailListCount.toLocaleString()}件）に暫定適合率${Math.round(HYP.provisionalEmailListFitRatio * 100)}%を適用した暫定仮説モデルで試算しています。`
+          : '顧客基盤・活動量が未入力のため、利用者が採用した参考条件（暫定仮説モデル）で試算しています。'
       };
     }
 
@@ -573,7 +645,11 @@
       status: 'insufficient_data',
       missingPrice: false,
       missingAcquisition: true,
-      message: '新規契約数を推定するための基礎情報（既存顧客数、営業活動量、Web流入/体験数、広告予算、メール対象顧客、または類似実績）が未入力です。根拠のない売上確定を避けるため、該当項目を入力するか、参考条件（暫定仮説）を採用して試算してください。'
+      partialEmailMissingFit,
+      usedProvisionalEmailFit: false,
+      message: partialEmailMissingFit
+        ? '「メール・メルマガ」の保有配信総数だけでは契約単位の適合ユニーク顧客数を確定できません。「販売対象に適合するユニーク顧客数」を入力するか、「参考条件（暫定仮説）で試算」を選択してください。'
+        : '新規契約数を推定するための基礎情報（既存顧客数、営業活動量、Web流入/体験数、広告予算、メール適合ユニーク顧客、または類似実績）が未入力です。根拠のない売上確定を避けるため、該当項目を入力するか、参考条件（暫定仮説）を採用して試算してください。'
     };
   }
 
@@ -586,7 +662,7 @@
     const channels = Array.isArray(inputs.channels) ? inputs.channels : [];
     const { marketCeiling } = resolveMarketCeiling(inputs);
     const exPoolInfo = resolveExistingCustomerPool(inputs, marketCeiling);
-    const emailPoolInfo = resolveEmailCustomerPool(inputs, marketCeiling, exPoolInfo);
+    const emailPoolInfo = resolveEmailCustomerPool(inputs, marketCeiling);
     const hasTraitChurnMod = (qual.consChurnFactor > 1.01 || qual.aggChurnFactor < 0.99) && qual.churnReasons.length > 0;
     const hasTraitConvMod = (qual.consConvFactor < 0.99 || qual.aggConvFactor > 1.01) && qual.convReasons.length > 0;
 
@@ -690,20 +766,21 @@
     const trialMonths = getConfirmedFreeTrialMonths(inputs);
     let decisionLagStd = 0;
     if (inputs.customerType === 'BtoB') {
-      if (inputs.customerScale === 'enterprise') decisionLagStd += 1.5;
-      else if (inputs.customerScale === 'smb') decisionLagStd += 0.5;
+      if (inputs.customerScale === 'enterprise') decisionLagStd += HYP.leadTime.enterpriseLag;
+      else if (inputs.customerScale === 'smb') decisionLagStd += HYP.leadTime.smbLag;
     }
-    if (inputs.easeOfAdoption === 'hard') decisionLagStd += 0.5;
+    if (inputs.easeOfAdoption === 'hard') decisionLagStd += HYP.leadTime.hardAdoptionLag;
 
     let postTrialFollowupLag = 0;
     if (inputs.hasFreeTrial === 'yes' && inputs.freeTrialCardRequired !== 'required') {
-      postTrialFollowupLag = 0.5;
+      postTrialFollowupLag = HYP.leadTime.postTrialNoCardLag;
     }
 
     const totalExtraLag = decisionLagStd + postTrialFollowupLag;
     const leadStd = round1(clamp(trialMonths + totalExtraLag, trialMonths, 9));
-    const leadCons = round1(clamp(leadStd + (inputs.customerType === 'BtoB' ? 1.0 : 0.5), Math.max(0.5, trialMonths), 12));
-    const leadAgg = round1(clamp(Math.max(trialMonths, leadStd - 0.5), trialMonths, 9));
+    const leadConsExtra = inputs.customerType === 'BtoB' ? HYP.leadTime.consExtraBtoB : HYP.leadTime.consExtraOther;
+    const leadCons = round1(clamp(leadStd + leadConsExtra, Math.max(0.5, trialMonths), 12));
+    const leadAgg = round1(clamp(Math.max(trialMonths, leadStd - HYP.leadTime.aggReduction), trialMonths, 9));
     const hasUserTrialSetting = inputs.hasFreeTrial === 'yes' || inputs.hasFreeTrial === 'no';
 
     const leadTimeProposal = {
@@ -722,7 +799,9 @@
       basisType: BASIS_TYPES.HYPOTHESIS,
       secondaryBasis: hasUserTrialSetting ? BASIS_TYPES.USER_PLAN : null,
       reason: `利用者が指定した無料体験期間（${trialMonths}か月相当）を確定下限としつつ、体験後フォローアップ遅行転換（+${postTrialFollowupLag}か月）および決裁・導入準備期間（+${decisionLagStd}か月）の暫定仮説を加味しました。`,
-      benchmarkIds: inputs.hasFreeTrial === 'yes' ? ['chartmogul_conversion_2026', 'chartmogul_gtm_2025'] : ['chartmogul_gtm_2025'],
+      benchmarkIds: inputs.hasFreeTrial === 'yes'
+        ? ['chartmogul_conversion_2026', 'chartmogul_gtm_2025', 'hypothesis_inbound_channels']
+        : ['chartmogul_gtm_2025', 'hypothesis_inbound_channels'],
       formula: `標準リードタイム = 無料体験(${trialMonths}か月) + 体験後転換遅行(${postTrialFollowupLag}か月) + 決裁準備(${decisionLagStd}か月)（下限=${trialMonths}か月）`,
       assumptions: '見込客獲得から初回有料課金（MRR計上）までの月数ラグ。無料体験が「あり」の場合、全シナリオの下限は設定された無料体験期間を下回りません。事前引合・紹介における検討ラグ短縮も無料体験期間未満には短縮しません。'
     };
@@ -739,11 +818,12 @@
       rampStd = val;
       rampAgg = val;
       rampBasis = BASIS_TYPES.USER_PLAN;
-      rampReason = `利用者が指定した販売活動立ち上がり期間（${val}か月）を計画値として全シナリオへ共通適用しました。`;
+      rampReason = `利用者が指定した販売活動立ち上がり期間（${val}か月）を計画値として全シナリオ（代理店含む全フローチャネル共通）へ適用しました。`;
     } else {
-      rampStd = inputs.customerType === 'BtoB' ? 3 : 2;
-      rampCons = rampStd + 3;
-      rampAgg = 1;
+      const rDef = inputs.customerType === 'BtoB' ? HYP.rampUpMonths.BtoB : HYP.rampUpMonths.default;
+      rampStd = rDef.standard;
+      rampCons = rDef.conservative;
+      rampAgg = rDef.aggressive;
       rampBasis = BASIS_TYPES.HYPOTHESIS;
       rampReason = `販売活動の立ち上がり期間が「不明」のため、初期の認知・体制構築に伴う緩やかな立ち上がり（標準${rampStd}か月・保守${rampCons}か月・積極${rampAgg}か月）を暫定仮説として設定しました。`;
     }
@@ -764,9 +844,9 @@
       basisType: rampBasis,
       secondaryBasis: rampBasis === BASIS_TYPES.HYPOTHESIS ? BASIS_TYPES.STAT_ESTIMATE : null,
       reason: rampReason,
-      benchmarkIds: ['hypothesis_ramp_up', 'chartmogul_gtm_2025'],
-      formula: '立ち上がり係数 = 0か月時 1.00 ／ kか月立ち上がり時は初月 1/(k+1) から (k+1)か月目で 1.00 へ線形到達（フロー型活動に適用）',
-      assumptions: 'ChartMogul Go-To-Market Report (2025) では初期SaaSが軌道に乗るまで一定の立ち上がり期間を要する実態が示されています。具体的な係数は実測ではなくツール上の暫定線形補間です（0か月指定で初月から100%稼働）。'
+      benchmarkIds: ['hypothesis_inbound_channels', 'chartmogul_gtm_2025'],
+      formula: '立ち上がり係数 = 0か月時 1.00 ／ kか月立ち上がり時は初月 max(0.15, 1/(k+1)) から (k+1)か月目で 1.00 へ線形到達（代理店含む全フロー型活動に共通適用）',
+      assumptions: 'ChartMogul Go-To-Market Report (2025) では初期SaaSが軌道に乗るまで一定の立ち上がり期間を要する実態が示されています。具体的な係数は実測ではなくツール上の暫定線形補間であり、0か月指定時は代理店を含め初月から100%稼働します。'
     };
 
     // --------------------------------------------------
@@ -788,31 +868,35 @@
       trendBasis = BASIS_TYPES.USER_PLAN;
       trendReason = `利用者が入力した活動量の年間増減率計画（${uRate >= 0 ? '+' : ''}${uRate}%/年）を計画値として全シナリオ共通で適用しました。`;
     } else if (inputs.activityTrend === 'maintain') {
-      trendCons = 0;
-      trendStd = 0;
-      trendAgg = 0;
+      const tDef = HYP.activityTrend.maintain;
+      trendCons = tDef.conservative;
+      trendStd = tDef.standard;
+      trendAgg = tDef.aggressive;
       trendBasis = BASIS_TYPES.USER_PLAN;
       trendReason = '販売活動方針「維持」に基づき、活動量の年間増減率を 0%/年 としました。';
     } else if (inputs.activityTrend === 'expand') {
-      trendCons = 0;
-      trendStd = 0;
-      trendAgg = 10;
+      const tDef = HYP.activityTrend.expand;
+      trendCons = tDef.conservative;
+      trendStd = tDef.standard;
+      trendAgg = tDef.aggressive;
       trendBasis = BASIS_TYPES.HYPOTHESIS;
       trendSecondary = BASIS_TYPES.USER_PLAN;
-      trendReason = '「拡大」方針が選択されていますが具体的な年間拡大率が未入力のため、標準は根拠のない上振れを避けて 0%/年 とし、積極シナリオのみ暫定仮説 +10%/年 を設定しました（計画値を入力すると標準へ反映されます）。';
+      trendReason = `「拡大」方針が選択されていますが具体的な年間拡大率が未入力のため、標準は根拠のない上振れを避けて ${trendStd}%/年 とし、積極シナリオのみ暫定仮説 +${trendAgg}%/年 を設定しました（計画値を入力すると標準へ反映されます）。`;
     } else if (inputs.activityTrend === 'shrink') {
-      trendCons = -20;
-      trendStd = -10;
-      trendAgg = 0;
+      const tDef = HYP.activityTrend.shrink;
+      trendCons = tDef.conservative;
+      trendStd = tDef.standard;
+      trendAgg = tDef.aggressive;
       trendBasis = BASIS_TYPES.HYPOTHESIS;
       trendSecondary = BASIS_TYPES.USER_PLAN;
-      trendReason = '「縮小」方針が選択されていますが具体的な縮小率が未入力のため、標準 -10%/年・保守 -20%/年・積極 0%/年 の暫定仮説を設定しました。';
+      trendReason = `「縮小」方針が選択されていますが具体的な縮小率が未入力のため、標準 ${trendStd}%/年・保守 ${trendCons}%/年・積極 ${trendAgg}%/年 の暫定仮説を設定しました。`;
     } else {
-      trendCons = -10;
-      trendStd = 0;
-      trendAgg = 5;
+      const tDef = HYP.activityTrend.unknown;
+      trendCons = tDef.conservative;
+      trendStd = tDef.standard;
+      trendAgg = tDef.aggressive;
       trendBasis = BASIS_TYPES.HYPOTHESIS;
-      trendReason = '今後の方針が「不明」のため、ChartMogul Go-To-Market Report (2025)（ARR 1Mドル未満では縮小企業も多い実態）を踏まえ、標準は中立 0%/年（保守 -10%・積極 +5%）の暫定仮説としています。';
+      trendReason = `今後の方針が「不明」のため、ChartMogul Go-To-Market Report (2025)（ARR 1Mドル未満では縮小企業も多い実態）を踏まえ、標準は中立 ${trendStd}%/年（保守 ${trendCons}%・積極 +${trendAgg}%）の暫定仮説としています。`;
     }
 
     const trendProposal = {
@@ -831,9 +915,9 @@
       basisType: trendBasis,
       secondaryBasis: trendSecondary,
       reason: trendReason,
-      benchmarkIds: ['chartmogul_gtm_2025', 'fpp3_new_product'],
+      benchmarkIds: ['hypothesis_inbound_channels', 'chartmogul_gtm_2025', 'fpp3_new_product'],
       formula: 'tか月目の活動量係数 = max(0.15, 1 + (年間増減率/100) × (t/12)) ※フロー型チャネルに適用（ストック型有限リストには自動適用しない）',
-      assumptions: '市場成長傾向の定性評価による自動加算は行いません（市場上限と需要は飽和制御・利用上限で表現）。継続的な営業・広告・Web等のフロー型獲得活動量にのみ年次線形推移を適用し、指数爆発を防ぎます。'
+      assumptions: '市場成長傾向の定性評価による自動加算は行いません（市場上限と需要は飽和制御・利用上限で表現）。継続的な営業・広告・Web・代理店等のフロー型獲得活動量にのみ年次線形推移を適用し、指数爆発を防ぎます。'
     };
 
     // --------------------------------------------------
@@ -843,6 +927,7 @@
     const intents = isNum(inputs.purchaseIntentCount) ? inputs.purchaseIntentCount : 0;
     const preInq = isNum(inputs.preInquiries) ? inputs.preInquiries : 0;
     const hasAnyPreInput = isNum(inputs.pilotCount) || isNum(inputs.purchaseIntentCount) || isNum(inputs.preInquiries);
+    const prRates = HYP.prelaunchRates;
 
     const initialPipelineProposal = {
       key: 'initialPipelineWins',
@@ -853,17 +938,17 @@
       max: 1000000,
       isRelevant: hasAnyPreInput,
       values: {
-        conservative: round1(pilots * 0.35 + intents * 0.20 + preInq * 0.08),
-        standard: round1(pilots * 0.50 + intents * 0.35 + preInq * 0.15),
-        aggressive: round1(pilots * 0.65 + intents * 0.50 + preInq * 0.22)
+        conservative: round1(pilots * prRates.pilot.conservative + intents * prRates.intent.conservative + preInq * prRates.preInquiry.conservative),
+        standard: round1(pilots * prRates.pilot.standard + intents * prRates.intent.standard + preInq * prRates.preInquiry.standard),
+        aggressive: round1(pilots * prRates.pilot.aggressive + intents * prRates.intent.aggressive + preInq * prRates.preInquiry.aggressive)
       },
       basisType: hasAnyPreInput ? BASIS_TYPES.HYPOTHESIS : BASIS_TYPES.USER_PLAN,
       secondaryBasis: hasAnyPreInput ? BASIS_TYPES.MEASURED : null,
       reason: hasAnyPreInput
-        ? `販売前のテスト導入（${pilots}件）・購入意向（${intents}件）・事前問合せ（${preInq}件）に対し、表明意向と実契約の乖離を考慮した段階別転換率を適用しました。`
+        ? `販売前のテスト導入（${pilots}件）・購入意向（${intents}件）・事前問合せ（${preInq}件）に対し、表明意向と実購買の乖離（FPP3）および段階水準を参考にした暫定仮説転換率を適用しました。`
         : '事前問い合わせ・購入意向・テスト導入が未入力（または0件）のため0件としています。',
-      benchmarkIds: ['fpp3_new_product', 'hypothesis_prelaunch_pipeline'],
-      formula: 'テスト導入×50% + 購入意向×35% + 事前問合せ×15%（標準シナリオ・各段階の重複なし前提）',
+      benchmarkIds: ['hypothesis_prelaunch_pipeline', 'fpp3_new_product'],
+      formula: `テスト導入×${Math.round(prRates.pilot.standard * 100)}% + 購入意向×${Math.round(prRates.intent.standard * 100)}% + 事前問合せ×${Math.round(prRates.preInquiry.standard * 100)}%（標準シナリオ・各段階の重複なし前提）`,
       assumptions: '販売開始後1〜4か月目（無料体験期間を下限としつつ検討ラグを半減したリードタイム適用後）に初動集中型で順次有料契約化するストック資産。事前3項目および既存顧客追加販売に同一顧客を重複入力しない前提。'
     };
 
@@ -871,9 +956,9 @@
     // 6. 既存適合顧客への累計導入率（%）
     // --------------------------------------------------
     const existingActive = channels.includes('existing_upsell') && exPoolInfo.known && exPoolInfo.pool > 0;
-    let exRateStd = 15.0;
-    let exRateCons = round1(8.0 * qual.consConvFactor);
-    let exRateAgg = round1(25.0 * qual.aggConvFactor);
+    let exRateStd = HYP.existingCrossSellRate.standard;
+    let exRateCons = round1(HYP.existingCrossSellRate.conservative * qual.consConvFactor);
+    let exRateAgg = round1(HYP.existingCrossSellRate.aggressive * qual.aggConvFactor);
     let exBasis = BASIS_TYPES.HYPOTHESIS;
     let exSecondaryBasis = null;
     let exReason = '';
@@ -943,10 +1028,31 @@
     // 7. メール・メルマガ接触顧客からの契約転換率（% / 接触ユニーク顧客数あたり）
     // --------------------------------------------------
     const emailSelected = channels.includes('email');
+    const emailHasAdds = isNum(inputs.emailMonthlyNewAdditions) && inputs.emailMonthlyNewAdditions > 0;
+    const emailNeedsFitInput = emailSelected && emailPoolInfo.missingFitFromListOnly && !emailHasAdds;
     const bmEmail = BM_LIB.getBaselineEmailConversion(inputs.emailRelationship);
     const emStd = round2(bmEmail.standard);
     const emCons = round2(clamp(bmEmail.conservative * qual.consConvFactor, 0.01, emStd));
     const emAgg = round2(clamp(bmEmail.aggressive * qual.aggConvFactor, emStd, 25));
+
+    let emailBasis = bmEmail.basisType;
+    let emailSecBasis = bmEmail.secondaryBasis || (hasTraitConvMod ? BASIS_TYPES.HYPOTHESIS : null);
+    let emailReason = '「メール・メルマガ」チャネル未選択のため計算対象外です。';
+    if (emailSelected) {
+      if (emailNeedsFitInput) {
+        emailBasis = BASIS_TYPES.INSUFFICIENT;
+        emailSecBasis = BASIS_TYPES.HYPOTHESIS;
+        emailReason = `保有配信総数（${(inputs.emailListCount || 0).toLocaleString()}件）が入力されていますが、「販売対象に適合するユニーク顧客数」が未入力のため保有リストからの獲得は通常試算へ自動算入していません（0件扱い）。適合ユニーク顧客数を入力するか、暫定仮説（配信総数の${Math.round(HYP.provisionalEmailListFitRatio * 100)}%）を採用してください。なお、転換率の参考仮説は${bmEmail.tierLabel}です。`;
+      } else {
+        emailReason = `${bmEmail.tierLabel}。`;
+        if (emailPoolInfo.usedProvisionalFromList) {
+          emailReason += `※適合ユニーク顧客数未入力につき、利用者の暫定仮説採用に基づき配信総数の${Math.round(HYP.provisionalEmailListFitRatio * 100)}%を適合母数と仮定しています。`;
+        }
+        if (!isNum(inputs.emailMonthlyContactCount) && emailPoolInfo.known && emailPoolInfo.pool > 0) {
+          emailReason += ` 月間接触数が未入力のため、初期リストを${HYP.emailDefaultRolloutMonths}か月で順次接触する暫定仮説を使用しています（確定計画ではありません）。`;
+        }
+      }
+    }
 
     const emailStockProposal = {
       key: 'emailStockConversionRate',
@@ -961,14 +1067,12 @@
         standard: emStd,
         aggressive: emAgg
       },
-      basisType: bmEmail.basisType,
-      secondaryBasis: bmEmail.secondaryBasis || (hasTraitConvMod ? BASIS_TYPES.HYPOTHESIS : null),
-      reason: emailSelected
-        ? `${bmEmail.tierLabel}を基準に設定しました。${emailPoolInfo.estimatedFromList ? '※メール適合ユニーク顧客数が未入力のためリスト総数の一部を適合顧客と仮定しています。' : ''}`
-        : '「メール・メルマガ」チャネル未選択のため計算対象外です。',
+      basisType: emailBasis,
+      secondaryBasis: emailSecBasis,
+      reason: emailReason,
       benchmarkIds: bmEmail.benchmarkIds,
-      formula: '当月メール獲得 = (当月新規接触ユニーク顧客数 + 新規追加配信先接触) × メール契約転換率（反応・返信から商談・成約の通算率）',
-      assumptions: '配信リスト総数を毎月の獲得数計算に直接乗算せず、販売対象市場および既存追加販売重複を制御した適合ユニーク顧客プールから月間接触上限件数ずつ順次消化するストック＋フロー型モデルです。Apple MPP影響を受ける開封率は不使用。統計上限を5タッチ相当で飽和とみなし、未接触プール消化後は新規増加分のみ継続獲得します。'
+      formula: `当月メール獲得 = (当月新規接触ユニーク顧客数 + 新規追加配信先接触) × メール契約転換率 ※接触から${HYP.emailFollowupMonthlyWeights.length}か月にわたる暫定仮説配分（${HYP.emailFollowupMonthlyWeights.map((w) => Math.round(w * 100) + '%').join('・')}）で計上`,
+      assumptions: '外部調査のCTR（Mailchimp/GetResponse）や送信数あたり返信率（Belkins）と、獲得リード分母の成約率（First Page Sage）は分母が異なるため、本指標の通算契約率は暫定仮説として分類しています。Apple MPP影響を受ける開封率は不使用。また4か月分散配分および月間接触数未入力時の初期リスト3か月順次接触も暫定仮説であり、Belkins統計が示すステップ別返信割合を月次契約割合へそのまま代用したものではありません。'
     };
 
     // --------------------------------------------------
@@ -980,6 +1084,7 @@
     const meetCons = round2(clamp(bmSales.meeting.conservative * qual.consConvFactor, 0.05, meetStd));
     const meetAgg = round2(clamp(bmSales.meeting.aggressive * qual.aggConvFactor, meetStd, 60));
 
+    const repFallbackUnit = HYP.salesRepMonthlyActivity[inputs.directSalesApproachType || 'cold_prospect'] || 40;
     const directMeetingProposal = {
       key: 'directMeetingRate',
       label: '直接営業の商談化率（対アプローチ数）',
@@ -994,13 +1099,13 @@
         aggressive: meetAgg
       },
       basisType: bmSales.meeting.basisType,
-      secondaryBasis: hasTraitConvMod ? BASIS_TYPES.HYPOTHESIS : null,
+      secondaryBasis: bmSales.meeting.secondaryBasis || (hasTraitConvMod ? BASIS_TYPES.HYPOTHESIS : null),
       reason: directSelected
         ? `${bmSales.meeting.tierLabel}を基準に設定しました。`
         : '「電話・訪問営業」チャネル未選択のため計算対象外です。',
       benchmarkIds: bmSales.meeting.benchmarkIds,
       formula: '月間商談数 = 月間アプローチ件数 × 商談化率（新規営業リスト残存数で上限管理）',
-      assumptions: 'アプローチ種別（新規架電コール数／新規ユニーク営業先／既接点個別提案）の分母に一致する基準を採用。営業件数が未入力で担当者数のみの場合は1人月40件の暫定仮説を使用。'
+      assumptions: `アプローチ種別（新規架電コール数／新規ユニーク営業先／既接点個別提案）の分母に一致する基準を設定。営業件数が未入力で担当者数のみの場合は、選択アプローチ種別に応じた暫定仮説（1人月${repFallbackUnit}件）を使用。`
     };
 
     let closeStd = round1(bmSales.close.standard);
@@ -1238,6 +1343,7 @@
     // 13. 販売代理店 1社あたり月間契約獲得数（件/月・社）
     // --------------------------------------------------
     const partnerSelected = channels.includes('partner');
+    const ptDef = HYP.partnerMonthlyWins;
     const partnerProposal = {
       key: 'partnerMonthlyWins',
       label: '代理店1社あたり月間獲得数',
@@ -1247,27 +1353,28 @@
       max: 50,
       isRelevant: partnerSelected,
       values: {
-        conservative: 0.25,
-        standard: 0.50,
-        aggressive: 0.85
+        conservative: ptDef.conservative,
+        standard: ptDef.standard,
+        aggressive: ptDef.aggressive
       },
       basisType: partnerSelected ? BASIS_TYPES.HYPOTHESIS : BASIS_TYPES.USER_PLAN,
       secondaryBasis: null,
       reason: partnerSelected
-        ? '販売代理店1社あたり月間新規契約獲得数（標準 0.5件/月＝年6件）の暫定仮説を設定しました。'
+        ? `販売代理店1社あたり月間新規契約獲得数（標準 ${ptDef.standard.toFixed(2)}件/月＝年${round1(ptDef.standard * 12)}件）の暫定仮説を設定しました。`
         : '「販売代理店」チャネル未選択のため計算対象外です。',
-      benchmarkIds: ['hypothesis_partner_channel'],
-      formula: '代理店月間獲得数 = 販売代理店数 × 1社あたり月間獲得数 × 立ち上がり係数（認知拡大型）',
-      assumptions: '公開統計での一律標準が存在しないため暫定仮説として分類。稼働初期は習熟・オンボーディングを伴う立ち上がり係数を適用します。'
+      benchmarkIds: ['hypothesis_inbound_channels'],
+      formula: '代理店月間獲得数 = 販売代理店数 × 1社あたり月間獲得数 × 立ち上がり係数（他チャネルと共通の立ち上がり計画を使用）',
+      assumptions: '公開統計での一律標準が存在しないため暫定仮説として分類。立ち上がり期間には独立係数を置かず、利用者の「販売活動の立ち上がり期間」設定をそのまま反映します。'
     };
 
     // --------------------------------------------------
     // 14. 紹介・口コミ月間発生率（対有効契約数 %/月）
     // --------------------------------------------------
     const referralSelected = channels.includes('referral');
-    const refStd = referralSelected ? 0.35 : 0;
-    const refCons = referralSelected ? round2(0.15 * qual.consConvFactor) : 0;
-    const refAgg = referralSelected ? round2(0.70 * qual.aggConvFactor) : 0;
+    const rfDef = HYP.referralMonthlyRate;
+    const refStd = referralSelected ? rfDef.standard : 0;
+    const refCons = referralSelected ? round2(rfDef.conservative * qual.consConvFactor) : 0;
+    const refAgg = referralSelected ? round2(rfDef.aggressive * qual.aggConvFactor) : 0;
 
     const referralProposal = {
       key: 'referralMonthlyRate',
@@ -1284,7 +1391,7 @@
       },
       basisType: referralSelected ? BASIS_TYPES.HYPOTHESIS : BASIS_TYPES.USER_PLAN,
       reason: referralSelected
-        ? '「顧客紹介・口コミ」選択に伴い、前月末有効契約数に対する控えめな月次紹介成約率（標準0.35%/月：年間約4%相当）を暫定仮説として設定しました。'
+        ? `「顧客紹介・口コミ」選択に伴い、前月末有効契約数に対する控えめな月次紹介成約率（標準${rfDef.standard}%/月：年間約${round1(rfDef.standard * 12)}%相当）を暫定仮説として設定しました。`
         : '「顧客紹介・口コミ」チャネル未選択のため、根拠のない口コミ効果は0%としています。',
       benchmarkIds: ['hypothesis_inbound_channels'],
       formula: '当月紹介獲得数 = 前月末有効契約数 × 月間紹介発生率 × 市場未飽和係数',
@@ -1372,7 +1479,7 @@
     const { marketCeiling } = resolveMarketCeiling(inputs);
     const emailPoolInfo = proposalBundle && proposalBundle.emailCustomerPool
       ? proposalBundle.emailCustomerPool
-      : resolveEmailCustomerPool(inputs, marketCeiling, resolveExistingCustomerPool(inputs, marketCeiling));
+      : resolveEmailCustomerPool(inputs, marketCeiling);
 
     // 1. 直接営業（電話・訪問：フロー活動量 × 段階別転換率、営業リスト保有時はストック上限を併用）
     let directMonthly = 0;
@@ -1390,8 +1497,9 @@
           directSourceNote = `月間営業件数 ${directCallsUsed}件`;
           directUsesListCap = true;
         } else if (isNum(inputs.salesReps) && inputs.salesReps >= 0) {
-          directCallsUsed = inputs.salesReps * 40; // 1人月40件アプローチの暫定仮説
-          directSourceNote = `営業担当者 ${inputs.salesReps}名（暫定40件/月・人）`;
+          const repUnit = HYP.salesRepMonthlyActivity[inputs.directSalesApproachType || 'cold_prospect'] || 40;
+          directCallsUsed = inputs.salesReps * repUnit;
+          directSourceNote = `営業担当者 ${inputs.salesReps}名（暫定${repUnit}件/月・人）`;
           directUsesListCap = true;
         } else {
           directSourceNote = '月間営業件数・営業担当者数が未入力';
@@ -1415,7 +1523,7 @@
         const vRates = BM_LIB.getVisitorToTrialRates(inputs.freeTrialCardRequired);
         const visitToLeadRate = inputs.hasFreeTrial === 'yes'
           ? (vRates[scenarioKey] ?? vRates.standard)
-          : (scenarioKey === 'conservative' ? 0.008 : scenarioKey === 'aggressive' ? 0.018 : 0.012);
+          : (HYP.webVisitToInquiryRate[scenarioKey] ?? HYP.webVisitToInquiryRate.standard);
         const convRate = inputs.hasFreeTrial === 'yes'
           ? (scParams.trialConversionRate / 100)
           : (scParams.webInquiryConversionRate / 100);
@@ -1450,14 +1558,15 @@
     // 4. セミナー・展示会（フロー型）
     let seminarMonthly = 0;
     if (channels.includes('seminar') && isNum(inputs.annualSeminars) && inputs.annualSeminars > 0) {
+      const fallbackLeads = HYP.seminarLeadsPerEvent[inputs.customerType] || HYP.seminarLeadsPerEvent.default;
       const leadsPerEvent = isNum(inputs.seminarLeadsPerEvent) && inputs.seminarLeadsPerEvent >= 0
         ? inputs.seminarLeadsPerEvent
-        : (inputs.customerType === 'BtoB' ? 15 : inputs.customerType === 'BtoC' ? 25 : 20);
+        : fallbackLeads;
       const monthlyLeads = (inputs.annualSeminars / 12) * leadsPerEvent;
       seminarMonthly = monthlyLeads * (scParams.seminarLeadConversionRate / 100);
     }
 
-    // 5. 販売代理店（フロー型・認知拡大型立ち上がり）
+    // 5. 販売代理店（フロー型・立ち上がり期間と連動）
     let partnerMonthly = 0;
     if (channels.includes('partner') && isNum(inputs.partnerCount) && inputs.partnerCount > 0) {
       partnerMonthly = inputs.partnerCount * Math.max(0, Number(scParams.partnerMonthlyWins) || 0);
@@ -1468,8 +1577,10 @@
     let emailMonthlyContactCap = 0;
     let emailMonthlyNewAdditions = 0;
     let emailMonthlyRef = 0;
+    let emailContactPlanIsHypothesis = false;
     let emailSourceNote = '未選択';
     const emailConvRate = clamp(Number(scParams.emailStockConversionRate) || 0, 0, 100) / 100;
+    const emailHasUserContactCap = isNum(inputs.emailMonthlyContactCount);
 
     if (channels.includes('email')) {
       emailInitialPool = emailPoolInfo.known ? Math.max(0, emailPoolInfo.pool) : 0;
@@ -1480,22 +1591,34 @@
       if (inputs.emailMonthlyContactCount === 0) {
         emailMonthlyContactCap = 0;
         emailMonthlyRef = 0;
-        emailSourceNote = '月間メール接触顧客数 0件のため獲得 0件';
-      } else if (isNum(inputs.emailMonthlyContactCount) && inputs.emailMonthlyContactCount > 0) {
+        emailSourceNote = '月間メール接触計画 0件（ユーザー指定）のため獲得 0件';
+      } else if (emailHasUserContactCap && inputs.emailMonthlyContactCount > 0) {
         emailMonthlyContactCap = inputs.emailMonthlyContactCount;
         const steadyFlow = Math.min(emailMonthlyContactCap, emailMonthlyNewAdditions);
-        const firstMonthSample = Math.min(emailInitialPool + emailMonthlyNewAdditions, emailMonthlyContactCap);
+        const firstMonthSample = emailInitialPool > 0
+          ? Math.min(emailInitialPool + emailMonthlyNewAdditions, emailMonthlyContactCap)
+          : Math.min(emailMonthlyNewAdditions, emailMonthlyContactCap);
         emailMonthlyRef = firstMonthSample * emailConvRate;
-        emailSourceNote = `適合プール ${Math.round(emailInitialPool).toLocaleString()}件を月間上限 ${Math.round(emailMonthlyContactCap).toLocaleString()}件で消化（新規追加 ${Math.round(emailMonthlyNewAdditions).toLocaleString()}件/月・換算目安 ${steadyFlow.toFixed(1)}件接触/月継続）`;
-      } else {
-        // 月間接触数未入力時は、保有ユニークプールを立ち上がり考慮で3か月かけて順次消化する仮定
-        emailMonthlyContactCap = emailInitialPool > 0 ? Math.ceil(emailInitialPool / 3) : 0;
-        emailMonthlyRef = Math.min(emailInitialPool, emailMonthlyContactCap) * emailConvRate;
         emailSourceNote = emailInitialPool > 0
-          ? `適合プール ${Math.round(emailInitialPool).toLocaleString()}件を初期3か月程度で順次接触（月間接触上限未入力のため仮定・新規増加 ${Math.round(emailMonthlyNewAdditions).toLocaleString()}件/月）`
+          ? `適合プール ${Math.round(emailInitialPool).toLocaleString()}件をユーザー計画上限 ${Math.round(emailMonthlyContactCap).toLocaleString()}件/月で消化（新規追加 ${Math.round(emailMonthlyNewAdditions).toLocaleString()}件/月・追加消化 ${steadyFlow.toFixed(1)}件/月継続）`
+          : (emailMonthlyNewAdditions > 0
+            ? `月間新規配信追加 ${Math.round(emailMonthlyNewAdditions).toLocaleString()}件/月（接触上限 ${Math.round(emailMonthlyContactCap).toLocaleString()}件/月）`
+            : '適合ユニーク顧客数が未入力（保有リスト分は未算入）');
+      } else {
+        // 月間接触数未入力時は、初期リストを仮説期間（3か月）で一巡接触する暫定仮説を明示（確定配信計画ではない）
+        emailContactPlanIsHypothesis = emailInitialPool > 0;
+        emailMonthlyContactCap = emailInitialPool > 0 ? Math.ceil(emailInitialPool / HYP.emailDefaultRolloutMonths) : 0;
+        const activeSample = emailInitialPool > 0
+          ? Math.min(emailInitialPool, emailMonthlyContactCap) + emailMonthlyNewAdditions
+          : emailMonthlyNewAdditions;
+        emailMonthlyRef = activeSample * emailConvRate;
+        emailSourceNote = emailInitialPool > 0
+          ? `月間接触数未入力のため適合プール ${Math.round(emailInitialPool).toLocaleString()}件を${HYP.emailDefaultRolloutMonths}か月で順次接触する暫定仮説を適用（確定配信計画ではありません・新規追加 ${Math.round(emailMonthlyNewAdditions).toLocaleString()}件/月）`
           : (emailMonthlyNewAdditions > 0
             ? `月間新規配信追加 ${Math.round(emailMonthlyNewAdditions).toLocaleString()}件/月 × 契約率 ${scParams.emailStockConversionRate}%`
-            : '適合ユニーク顧客数・リスト数が未入力');
+            : (emailPoolInfo.missingFitFromListOnly
+              ? '適合ユニーク顧客数未入力のため保有リストからの獲得は0件（適合数を入力するか暫定仮説を採用してください）'
+              : 'メール配信先数・新規追加数が未入力'));
       }
     }
 
@@ -1506,7 +1629,7 @@
       (channels.includes('web_ads') && isNum(inputs.monthlyAdBudget)) ||
       (channels.includes('seminar') && isNum(inputs.annualSeminars)) ||
       (channels.includes('partner') && isNum(inputs.partnerCount)) ||
-      (channels.includes('email') && (emailPoolInfo.known || emailMonthlyNewAdditions > 0));
+      (channels.includes('email') && ((emailPoolInfo.known && (emailPoolInfo.pool > 0 || emailPoolInfo.rawUnique === 0)) || emailMonthlyNewAdditions > 0));
 
     let similarFallbackMonthly = 0;
     const rawChannelSum = directMonthly + seoMonthly + adsMonthly + seminarMonthly + partnerMonthly + emailMonthlyRef;
@@ -1518,23 +1641,21 @@
         const mult = scenarioKey === 'conservative' ? 0.7 : scenarioKey === 'aggressive' ? 1.3 : 1.0;
         similarFallbackMonthly = (inputs.simFirstYearNew / 12) * mult;
       } else if (sufficiencyStatus === 'provisional_adopted') {
-        const baseProv = inputs.customerType === 'BtoC' ? 15 : inputs.customerType === 'BtoB' ? 4 : 6;
-        similarFallbackMonthly = scenarioKey === 'conservative' ? baseProv * 0.5 : scenarioKey === 'aggressive' ? baseProv * 1.6 : baseProv;
+        const provDef = HYP.provisionalFallbackMonthlyWins;
+        const baseProv = inputs.customerType === 'BtoC' ? provDef.BtoC : inputs.customerType === 'BtoB' ? provDef.BtoB : provDef.default;
+        const pMult = scenarioKey === 'conservative' ? provDef.conservativeMult : scenarioKey === 'aggressive' ? provDef.aggressiveMult : provDef.standardMult;
+        similarFallbackMonthly = baseProv * pMult;
       }
     }
 
-    // 営業・メール（アウトバウンド系）とWeb・広告・セミナー（インバウンド系）併用時の重複調整（12%重複接触控除）
-    const outboundPart = directMonthly + emailMonthlyRef;
-    const inboundPart = seoMonthly + adsMonthly + seminarMonthly;
-    let overlapDiscount = 0;
-    if (outboundPart > 0 && inboundPart > 0) {
-      overlapDiscount = Math.min(outboundPart, inboundPart) * 0.12;
-    }
-
-    const rawBeforeOverlap = outboundPart + inboundPart + partnerMonthly + similarFallbackMonthly;
-    const overlapRatio = rawBeforeOverlap > 0 ? clamp(1 - overlapDiscount / rawBeforeOverlap, 0.7, 1) : 1;
-
-    const autoExternalMonthly = Math.max(0, rawBeforeOverlap - overlapDiscount);
+    // 参考用の初月基準サマリー（実際の月次重複調整は simulateScenarioRevenue 内で月ごとの稼働活動量に応じて動的に実施）
+    const outboundPartRef = directMonthly + emailMonthlyRef;
+    const inboundPartRef = seoMonthly + adsMonthly + seminarMonthly;
+    const overlapDiscountRef = (outboundPartRef > 0 && inboundPartRef > 0)
+      ? Math.min(outboundPartRef, inboundPartRef) * HYP.channelOverlapDiscountRate
+      : 0;
+    const rawBeforeOverlapRef = outboundPartRef + inboundPartRef + partnerMonthly + similarFallbackMonthly;
+    const autoExternalMonthly = Math.max(0, rawBeforeOverlapRef - overlapDiscountRef);
     const effectiveExternalMonthly = isNum(scParams.baseExternalMonthlyNewOverride)
       ? scParams.baseExternalMonthlyNewOverride
       : autoExternalMonthly;
@@ -1555,12 +1676,12 @@
       emailInitialPool,
       emailMonthlyContactCap,
       emailMonthlyNewAdditions,
-      emailHasUserContactCap: isNum(inputs.emailMonthlyContactCount),
+      emailHasUserContactCap,
+      emailContactPlanIsHypothesis,
       emailConvRate,
-      emailExpectedStockTotal: emailInitialPool * emailConvRate * overlapRatio,
+      emailExpectedStockTotal: emailInitialPool * emailConvRate,
       similarFallbackMonthly: similarFallbackMonthly * overrideRatio,
-      overlapDiscount: overlapDiscount * overrideRatio,
-      overlapRatio,
+      overlapDiscount: overlapDiscountRef * overrideRatio,
       autoExternalMonthly,
       effectiveExternalMonthly,
       hasDirectOverride: isNum(scParams.baseExternalMonthlyNewOverride),
@@ -1569,7 +1690,7 @@
         seoSourceNote,
         adsSourceNote,
         emailSourceNote,
-        hasOverlapAdjustment: overlapDiscount > 0
+        hasOverlapAdjustment: overlapDiscountRef > 0
       }
     };
   }
@@ -1678,8 +1799,18 @@
     // メール在庫・追加フロー管理（ストック型保有リスト ＋ フロー型新規増加、3%一律減衰なし）
     let uncontactedEmailStock = channelBase.emailInitialPool;
     let cumEmailContacted = 0;
-    const emailFollowupWeights = [0.40, 0.28, 0.20, 0.12]; // Belkins 2026: 初期〜複数ステップ追客の時期分散
+    const emailFollowupWeights = HYP.emailFollowupMonthlyWeights; // 接触開始月からの暫定仮説配分（4か月分散）
     const stagedEmailFromSend = new Array(52).fill(0);
+
+    // 既存顧客追加販売と既存関係メールの並走時の合計上限制御・月次重複計数
+    const channelsList = Array.isArray(inputs.channels) ? inputs.channels : [];
+    const hasExistingEmailCoexist = channelsList.includes('existing_upsell') && inputs.emailRelationship === 'existing';
+    const combinedExistingHardCap = (inputs.emailRelationship === 'existing' && isNum(inputs.existingCustomers))
+      ? Math.min(Math.max(0, inputs.existingCustomers), marketCeiling)
+      : marketCeiling;
+    let cumulativeEmailActual = 0;
+    let totalOverlapDiscount36 = 0;
+    let activeOverlapMonths = 0;
 
     // 外部・紹介の有料化キュー（リードタイム対応）
     const leadWhole = Math.floor(leadMonths);
@@ -1744,13 +1875,14 @@
 
       let thisEmailGen = 0;
       let thisFlowExternalGen = 0;
+      let monthExtOverlap = 0;
 
       if (channelBase.hasDirectOverride) {
         // セクション2で月間新規基準獲得数を手動上書きしている場合は直接数値を使用
         thisFlowExternalGen = scParams.baseExternalMonthlyNewOverride * rampFactor * trendFactor * saturationDamping;
       } else {
         // 2a. 直接営業（営業リスト上限管理）
-        let thisDirectGen = 0;
+        let rawDirectGen = 0;
         if (channelBase.directMonthly > 0) {
           if (channelBase.directUsesListCap && channelBase.directCallsUsed > 0 && salesApproachCap < Infinity) {
             const remApproaches = Math.max(0, salesApproachCap - cumDirectApproaches);
@@ -1758,47 +1890,68 @@
             const actualApproaches = Math.min(remApproaches, plannedApproaches);
             cumDirectApproaches += actualApproaches;
             const approachRatio = plannedApproaches > 0 ? actualApproaches / plannedApproaches : 0;
-            thisDirectGen = channelBase.directMonthly * rampFactor * trendFactor * saturationDamping * approachRatio;
+            rawDirectGen = channelBase.directMonthly * rampFactor * trendFactor * saturationDamping * approachRatio;
           } else {
             const remWins = Math.max(0, rawSalesListCap - cumDirectWins);
-            thisDirectGen = Math.min(remWins, channelBase.directMonthly * rampFactor * trendFactor * saturationDamping);
+            rawDirectGen = Math.min(remWins, channelBase.directMonthly * rampFactor * trendFactor * saturationDamping);
           }
-          cumDirectWins += thisDirectGen;
+          cumDirectWins += rawDirectGen;
         }
 
-        // 2b. 代理店（認知拡大型立ち上がり）
-        const basePartnerRamp = t < 4 ? (0.35 + 0.2 * t) : 1.0;
-        const partnerRamp = Math.min(rampFactor, basePartnerRamp);
-        const thisPartnerGen = channelBase.partnerMonthly * partnerRamp * trendFactor * saturationDamping;
+        // 2b. 販売代理店（固有の立ち上がり係数は廃し、全フロー共通の立ち上がり計画 rampFactor を使用）
+        const thisPartnerGen = channelBase.partnerMonthly * rampFactor * trendFactor * saturationDamping;
 
-        // 2c. Web・広告・セミナー・類似補完フロー
-        const thisOtherFlowGen =
-          (channelBase.seoMonthly + channelBase.adsMonthly + channelBase.seminarMonthly + channelBase.similarFallbackMonthly) *
+        // 2c. インバウンド系（Web・広告・セミナー）および類似補完フロー
+        const rawInboundGen =
+          (channelBase.seoMonthly + channelBase.adsMonthly + channelBase.seminarMonthly) *
+          rampFactor *
+          trendFactor *
+          saturationDamping;
+        const thisSimilarGen =
+          channelBase.similarFallbackMonthly *
           rampFactor *
           trendFactor *
           saturationDamping;
 
-        thisFlowExternalGen = Math.max(0, (thisDirectGen + thisPartnerGen + thisOtherFlowGen) * channelBase.overlapRatio);
-
-        // 2d. メール（ストック保有リスト＋フロー新規追加：未接触プールから消化、飽和時は新規追加のみ停止）
+        // 2d. メール（ストック保有リスト＋フロー新規追加：未接触プール消費＋月間追加分の継続接触）
         const emailFlowIn = channelBase.emailMonthlyNewAdditions * rampFactor * trendFactor * saturationDamping;
-        uncontactedEmailStock += emailFlowIn;
-        const contactCap = channelBase.emailHasUserContactCap
-          ? channelBase.emailMonthlyContactCap
-          : (channelBase.emailInitialPool > 0
-            ? Math.max(emailFlowIn, Math.ceil(channelBase.emailInitialPool / Math.max(3, rampMonths + 1)))
-            : emailFlowIn);
-        const contactedThisMonth = contactCap > 0 ? Math.min(uncontactedEmailStock, contactCap) : 0;
+        let contactedThisMonth = 0;
+        if (channelBase.emailHasUserContactCap) {
+          if (channelBase.emailMonthlyContactCap > 0) {
+            uncontactedEmailStock += emailFlowIn;
+            contactedThisMonth = Math.min(uncontactedEmailStock, channelBase.emailMonthlyContactCap);
+          } else {
+            contactedThisMonth = 0;
+          }
+        } else {
+          uncontactedEmailStock += emailFlowIn;
+          const stockRolloutCap = channelBase.emailInitialPool > 0
+            ? Math.ceil(channelBase.emailInitialPool / HYP.emailDefaultRolloutMonths)
+            : 0;
+          const contactCap = Math.max(stockRolloutCap, emailFlowIn);
+          contactedThisMonth = contactCap > 0 ? Math.min(uncontactedEmailStock, contactCap) : 0;
+        }
         uncontactedEmailStock = Math.max(0, uncontactedEmailStock - contactedThisMonth);
         cumEmailContacted += contactedThisMonth;
 
-        const winsFromContact = contactedThisMonth * channelBase.emailConvRate * channelBase.overlapRatio * saturationDamping;
+        const winsFromContact = contactedThisMonth * channelBase.emailConvRate * saturationDamping;
         if (winsFromContact > 0) {
           for (let w = 0; w < emailFollowupWeights.length; w++) {
             stagedEmailFromSend[t + w] += winsFromContact * emailFollowupWeights[w];
           }
         }
-        thisEmailGen = stagedEmailFromSend[t];
+        const rawEmailGen = stagedEmailFromSend[t];
+
+        // 2e. 月ごとの稼働獲得活動量に基づく動的重複控除（メール終了後等に不要な控除を残さない）
+        const rawOutboundGen = rawDirectGen + rawEmailGen;
+        if (rawOutboundGen > 0 && rawInboundGen > 0) {
+          monthExtOverlap = Math.min(rawOutboundGen, rawInboundGen) * HYP.channelOverlapDiscountRate;
+        }
+        const extOverlapPool = rawOutboundGen + rawInboundGen;
+        const extOverlapScale = extOverlapPool > 0 ? clamp(1 - monthExtOverlap / extOverlapPool, 0.7, 1) : 1;
+
+        thisEmailGen = rawEmailGen * extOverlapScale;
+        thisFlowExternalGen = (rawDirectGen + rawInboundGen) * extOverlapScale + thisPartnerGen + thisSimilarGen;
       }
 
       if (t + leadWhole < pendingEmailPaid.length) {
@@ -1827,13 +1980,37 @@
         pendingReferralPaid[t + refWhole + 1] += generatedReferral * refFrac;
       }
 
-      // 3. 当月有料課金開始する新規契約（既存上限・市場規模上限の厳密キャップ）
+      // 3. 当月有料課金開始する新規契約（既存上限・既存並走重複・市場規模上限の制御）
       const candidatePrelaunch = shiftedPrelaunch[t];
-      const candidateExisting = Math.min(
+      let candidateExisting = Math.min(
         shiftedExisting[t],
         Math.max(0, existingHardCap - cumulativeExistingActual)
       );
-      const candidateEmail = pendingEmailPaid[t];
+      let candidateEmail = pendingEmailPaid[t];
+
+      let existingEmailCoexistDiscount = 0;
+      if (hasExistingEmailCoexist && candidateExisting > 0 && candidateEmail > 0) {
+        existingEmailCoexistDiscount = Math.min(candidateExisting, candidateEmail) * HYP.channelOverlapDiscountRate;
+        const sumExEm = candidateExisting + candidateEmail;
+        const exEmScale = sumExEm > 0 ? clamp(1 - existingEmailCoexistDiscount / sumExEm, 0.7, 1) : 1;
+        candidateExisting *= exEmScale;
+        candidateEmail *= exEmScale;
+      }
+      if (inputs.emailRelationship === 'existing' && isNum(inputs.existingCustomers)) {
+        const remCombinedExisting = Math.max(0, combinedExistingHardCap - (cumulativeExistingActual + cumulativeEmailActual));
+        if (candidateExisting + candidateEmail > remCombinedExisting && (candidateExisting + candidateEmail) > 0) {
+          const capScale = remCombinedExisting / (candidateExisting + candidateEmail);
+          candidateExisting *= capScale;
+          candidateEmail *= capScale;
+        }
+      }
+
+      const monthOverlapTotal = monthExtOverlap + existingEmailCoexistDiscount;
+      if (monthOverlapTotal > 0) {
+        totalOverlapDiscount36 += monthOverlapTotal;
+        activeOverlapMonths += 1;
+      }
+
       const candidateFlowExternal = pendingFlowExternalPaid[t];
       const candidateReferral = pendingReferralPaid[t];
 
@@ -1853,6 +2030,7 @@
       const paidReferral = candidateReferral * scale;
 
       cumulativeExistingActual += paidExisting;
+      cumulativeEmailActual += paidEmail;
 
       const newCount = isInsufficient ? 0 : Math.max(0, paidPrelaunch + paidExisting + paidExternal + paidReferral);
       monthlyCohorts[t] = newCount;
@@ -1902,8 +2080,8 @@
       else if (scParams.annualAcquisitionTrend < -5) curvePatterns.push('段階的縮小');
       else curvePatterns.push('安定獲得型（継続フロー活動）');
     }
-    if (channelBase.partnerMonthly > 0 || scParams.referralMonthlyRate > 0) {
-      curvePatterns.push('認知拡大型（代理店・紹介）');
+    if (scParams.referralMonthlyRate > 0) {
+      curvePatterns.push('認知拡大型（既存契約からの紹介）');
     }
     if (marketCeiling < Infinity) {
       curvePatterns.push('市場飽和上限考慮');
@@ -1922,6 +2100,8 @@
       cumulativeExistingActual,
       cumEmailContacted,
       remainingEmailStock: Math.max(0, uncontactedEmailStock),
+      totalOverlapDiscount36,
+      activeOverlapMonths,
       channelBase,
       curveSummary: curvePatterns.length ? curvePatterns.join(' ＋ ') : '獲得活動未設定',
       months

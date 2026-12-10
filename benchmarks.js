@@ -23,6 +23,57 @@
   const USD_JPY_RATE = 150;
   const USD_JPY_BASIS_NOTE = '想定換算レート：1ドル＝150円（2026年時点の概算固定基準）';
 
+  // 主要な暫定仮説係数の単一参照定義（benchmarks.js と forecast-engine.js の一致を保証）
+  const HYPOTHESIS_DEFAULTS = {
+    prelaunchRates: {
+      pilot: { conservative: 0.25, standard: 0.40, aggressive: 0.55 },
+      intent: { conservative: 0.12, standard: 0.20, aggressive: 0.30 },
+      preInquiry: { conservative: 0.04, standard: 0.08, aggressive: 0.13 }
+    },
+    existingCrossSellRate: { conservative: 8.0, standard: 15.0, aggressive: 25.0 },
+    existingPoolFallbackRatio: 0.50,
+    provisionalEmailListFitRatio: 0.50,
+    emailDefaultRolloutMonths: 3,
+    emailFollowupMonthlyWeights: [0.40, 0.28, 0.20, 0.12],
+    partnerMonthlyWins: { conservative: 0.15, standard: 0.30, aggressive: 0.60 },
+    referralMonthlyRate: { conservative: 0.10, standard: 0.25, aggressive: 0.50 },
+    rampUpMonths: {
+      BtoB: { conservative: 6, standard: 3, aggressive: 1 },
+      default: { conservative: 5, standard: 2, aggressive: 1 }
+    },
+    activityTrend: {
+      maintain: { conservative: 0, standard: 0, aggressive: 0 },
+      expand: { conservative: 0, standard: 0, aggressive: 10 },
+      shrink: { conservative: -20, standard: -10, aggressive: 0 },
+      unknown: { conservative: -10, standard: 0, aggressive: 5 }
+    },
+    salesRepMonthlyActivity: {
+      cold_dial: 400,
+      cold_prospect: 40,
+      warm_contact: 40
+    },
+    seminarLeadsPerEvent: { BtoB: 15, BtoC: 25, default: 20 },
+    webVisitToInquiryRate: { conservative: 0.008, standard: 0.012, aggressive: 0.018 },
+    channelOverlapDiscountRate: 0.12,
+    provisionalFallbackMonthlyWins: {
+      BtoB: 4,
+      BtoC: 15,
+      default: 6,
+      conservativeMult: 0.5,
+      standardMult: 1.0,
+      aggressiveMult: 1.6
+    },
+    leadTime: {
+      enterpriseLag: 1.5,
+      smbLag: 0.5,
+      hardAdoptionLag: 0.5,
+      postTrialNoCardLag: 0.5,
+      consExtraBtoB: 1.0,
+      consExtraOther: 0.5,
+      aggReduction: 0.5
+    }
+  };
+
   const CHARTMOGUL_CHURN_TIERS = {
     all: { key: 'all', maxUsd: Infinity, bandLabel: '全単価帯平均（2,620社）', n: 2620, p25: 2.5, median: 5.6, p75: 11.3 },
     lt25: { key: 'lt25', maxUsd: 25, bandLabel: 'ARPA $25未満（約3,750円未満・980社）', n: 980, p25: 3.0, median: 6.0, p75: 12.0 },
@@ -192,14 +243,27 @@
 
     hypothesis_existing_cross_sell: {
       id: 'hypothesis_existing_cross_sell',
-      name: '既存の適合取引顧客に対する追加販売・メール案内累計導入率（暫定仮説）',
-      valueOrRange: '直接提案等（既存顧客追加販売）累計導入率: 8%〜24%（標準15%） / 既存取引先へのメール案内累計契約率: 0.8%〜4.0%（標準2.0%）',
+      name: '既存の適合取引顧客に対する追加販売累計導入率（暫定仮説）',
+      valueOrRange: '直接提案等（既存顧客追加販売）累計導入率: 8%〜25%（標準15%） ／ 適合既存顧客数未入力時は取引顧客総数の暫定50%を対象と仮定',
       sourceName: 'ツール内暫定仮説（既存顧客基盤への告知・追加提案モデル）',
       sourceUrl: '',
       surveyPeriod: '—（直接の統計根拠なし・暫定仮説）',
       surveyTarget: '既存取引があり、かつ新サービスの対象条件に適合するユニーク顧客層',
-      definition: '対象サービスに適合する既存顧客数を分母とし、36か月間（または案内完了まで）に累計契約に至る割合。未導入・未接触の残存母数の減少に伴い獲得ペースは自然に減衰し、対象顧客総数を超過しません。',
+      definition: '対象サービスに適合する既存顧客数を分母とし、36か月間に累計契約に至る割合。未導入残存母数の減少に伴い獲得ペースは自然に減衰し、対象顧客総数を超過しません。',
       notes: '既存顧客との取引深さ・商材の関連性に強く依存するため、一部顧客へのヒアリング等で実測値へ置き換えることを推奨します。',
+      basisType: BASIS_TYPES.HYPOTHESIS
+    },
+
+    hypothesis_email_conversion: {
+      id: 'hypothesis_email_conversion',
+      name: 'メール接触ユニーク顧客からの通算契約転換率・接触消化モデル（暫定仮説）',
+      valueOrRange: '接触ユニーク顧客あたり通算契約率｜既存取引先: 0.80〜4.00%（標準2.00%） ／ 既接点（メルマガ・資料DL等）: 0.25〜1.20%（標準0.60%） ／ 新規開拓（未接点）: 0.03〜0.18%（標準0.08%） ／ 関係性不明: 0.12〜0.75%（標準0.35%）｜リスト適合数未入力かつ暫定仮説採用時: 総数の50% ／ 接触上限未入力時の初期消化: 3か月分割 ／ 成約計上時期分散: 4か月（40%・28%・20%・12%）',
+      sourceName: 'ツール内暫定仮説（外部メール統計の分母差異を踏まえた架橋仮定）',
+      sourceUrl: '',
+      surveyPeriod: '—（直接の統計根拠なし・暫定仮説）',
+      surveyTarget: 'メール配信先のうちサービス適合が確認されたユニーク顧客、および配信活動計画未指定時の補助仮定',
+      definition: 'Mailchimp/GetResponseの平均CTR（2.62〜3.25%・分母：到達メール数）、Belkins新規開拓返信率（0.45%・分母：送信数）、First Page SageメールLead→成約（3.04%・MQL→成約 7.07%・分母：獲得リード/MQL）は分母が異なるため、ユニーク接触顧客あたりの通算成約率を直接導出できません。中間段階（クリック・返信から検討リード化・SQL化に至る割合）をツール側で仮置きした通算契約率を暫定仮説として設定しています。',
+      notes: 'また、Belkins統計が示す「1通目 41.4%・2〜6通目 58.6%」は送信ステップ別の返信割合であり月別の契約割合ではないため、当ツールの4か月計上分散（40%・28%・20%・12%）および月間接触数未入力時の初期リスト3か月一巡消化もすべて暫定仮説として扱います。',
       basisType: BASIS_TYPES.HYPOTHESIS
     },
 
@@ -219,7 +283,7 @@
     hypothesis_inbound_channels: {
       id: 'hypothesis_inbound_channels',
       name: '販売代理店・顧客紹介・立ち上がり・活動推移・重複接触控除モデル（暫定仮説）',
-      valueOrRange: '販売代理店1社あたり月契約数: 0.10〜0.60件（標準0.30件） / 紹介発生率: 月0.10〜0.50%（標準0.25%） / 立ち上がり未指定時：保守3か月・標準/積極0か月 / 活動推移：維持・不明 0%/年、拡大（率未入力時）+10%/年、縮小（率未入力時）-15%/年 / 併用重複控除: 12%',
+      valueOrRange: '販売代理店1社あたり月間獲得数: 0.15〜0.60件（標準0.30件） ／ 既存契約からの月間紹介発生率: 0.10〜0.50%（標準0.25%） ／ 販売活動立ち上がり期間（不明時）: BtoB 保守6・標準3・積極1か月、その他 保守5・標準2・積極1か月（計画指定時は全シナリオ共通で指定値、代理店固有の別係数なし） ／ 販売活動量の年間増減率（計画率未入力時）: 維持 0%・拡大 保守0%/標準0%/積極+10%・縮小 保守-20%/標準-10%/積極0%・不明 保守-10%/標準0%/積極+5% ／ セミナー1回見込客未入力時: BtoB 15件・BtoC 25件・その他 20件 ／ Web訪問→問合せ率（体験なし時）: 0.8〜1.8%（標準1.2%） ／ チャネル間月次重複接触控除: 同月並走分の最小側12%',
       sourceName: 'ツール内暫定仮説（フロー獲得補助係数・活動方針仮定）',
       sourceUrl: '',
       surveyPeriod: '—（直接の統計根拠なし・暫定仮説）',
@@ -453,10 +517,10 @@
         conservative: 0.03,
         standard: 0.08,
         aggressive: 0.18,
-        basisType: BASIS_TYPES.STAT_ESTIMATE,
-        secondaryBasis: null,
-        benchmarkIds: ['belkins_cold_email_2026', 'firstpagesage_b2b_saas_funnel'],
-        tierLabel: '新規開拓（コールド）メール（Belkins 2026 平均返信率0.45%・商談傾向 × First Page Sage SQL→成約15.5%参考）'
+        basisType: BASIS_TYPES.HYPOTHESIS,
+        secondaryBasis: BASIS_TYPES.STAT_ESTIMATE,
+        benchmarkIds: ['hypothesis_email_conversion', 'belkins_cold_email_2026', 'firstpagesage_b2b_saas_funnel'],
+        tierLabel: '新規開拓（コールド）メール（暫定仮説：Belkins平均返信率0.45%/通とFPS SQL→成約15.5%を参考にユニーク接触先→SQL化率 約0.5%を仮置き）'
       };
     }
     if (relationship === 'opt_in') {
@@ -464,10 +528,10 @@
         conservative: 0.25,
         standard: 0.60,
         aggressive: 1.20,
-        basisType: BASIS_TYPES.STAT_ESTIMATE,
-        secondaryBasis: null,
-        benchmarkIds: ['mailchimp_getresponse_email', 'firstpagesage_b2b_saas_funnel', 'belkins_cold_email_2026'],
-        tierLabel: '既接点・メルマガ購読者リスト（Mailchimp 2.62% / GetResponse 3.25% CTR・First Page Sageメール経由成約率参考）'
+        basisType: BASIS_TYPES.HYPOTHESIS,
+        secondaryBasis: BASIS_TYPES.STAT_ESTIMATE,
+        benchmarkIds: ['hypothesis_email_conversion', 'mailchimp_getresponse_email', 'firstpagesage_b2b_saas_funnel', 'belkins_cold_email_2026'],
+        tierLabel: '既接点・メルマガ購読者リスト（暫定仮説：Mailchimp/GetResponse CTR 2.6〜3.3%とFPSメール経由MQL→成約 7.07%/Lead→成約 3.04%の分母差を中間仮定で接続）'
       };
     }
     if (relationship === 'existing') {
@@ -476,8 +540,8 @@
         standard: 2.00,
         aggressive: 4.00,
         basisType: BASIS_TYPES.HYPOTHESIS,
-        secondaryBasis: BASIS_TYPES.STAT_ESTIMATE,
-        benchmarkIds: ['hypothesis_existing_cross_sell', 'mailchimp_getresponse_email'],
+        secondaryBasis: null,
+        benchmarkIds: ['hypothesis_email_conversion', 'hypothesis_existing_cross_sell', 'mailchimp_getresponse_email'],
         tierLabel: '既存取引先へのメール案内（統計直接裏付けなし・暫定仮説）'
       };
     }
@@ -485,10 +549,10 @@
       conservative: 0.12,
       standard: 0.35,
       aggressive: 0.75,
-      basisType: BASIS_TYPES.STAT_ESTIMATE,
-      secondaryBasis: BASIS_TYPES.HYPOTHESIS,
-      benchmarkIds: ['mailchimp_getresponse_email', 'belkins_cold_email_2026', 'firstpagesage_b2b_saas_funnel'],
-      tierLabel: '関係性不明リスト（既接点メルマガ基準と新規開拓メール基準の中間推定値）'
+      basisType: BASIS_TYPES.HYPOTHESIS,
+      secondaryBasis: BASIS_TYPES.STAT_ESTIMATE,
+      benchmarkIds: ['hypothesis_email_conversion', 'mailchimp_getresponse_email', 'belkins_cold_email_2026', 'firstpagesage_b2b_saas_funnel'],
+      tierLabel: '関係性不明リスト（暫定仮説：既接点メール仮説0.60%と新規開拓メール仮説0.08%の中間仮定）'
     };
   }
 
@@ -557,9 +621,10 @@
         conservative: 0.7,
         standard: 1.8,
         aggressive: 3.5,
-        basisType: BASIS_TYPES.STAT_ESTIMATE,
-        benchmarkIds: ['belkins_cold_calling_2026'],
-        tierLabel: '新規ユニーク営業先顧客数分母（Belkins 2026：複数回架電時接続24.5%×会話58%×商談化・序列平均参考）'
+        basisType: BASIS_TYPES.HYPOTHESIS,
+        secondaryBasis: BASIS_TYPES.STAT_ESTIMATE,
+        benchmarkIds: ['belkins_cold_calling_2026', 'hypothesis_direct_sales_funnel'],
+        tierLabel: '新規ユニーク営業先顧客数分母（暫定仮説：Belkins複数回架電時接続24.5%×会話58%×商談4.6%≒0.65%を保守参考とし標準以上は複数手段併用を仮定）'
       };
     }
 
@@ -670,6 +735,7 @@
     BASIS_TYPES,
     USD_JPY_RATE,
     USD_JPY_BASIS_NOTE,
+    HYPOTHESIS_DEFAULTS,
     CHARTMOGUL_CHURN_TIERS,
     BENCHMARKS,
     getBaselineMonthlyChurn,

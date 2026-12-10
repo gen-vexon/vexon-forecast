@@ -781,10 +781,10 @@
                 <option value="cold"${emailRel === 'cold' ? ' selected' : ''}>未接点のリスト等（新規開拓メール）</option>
               </select>
             </label>
-            <label class="field">
+            <label class="field" id="wrap-emailFitUniqueCustomers">
               <span class="field-label">
                 <span>販売対象に適合するユニーク顧客数</span>
-                <span class="info-tip" tabindex="0" title="メールアドレス総数ではなく、対象顧客条件に一致する契約単位のユニーク数です（未入力時は配信総数の一部を暫定仮定し市場規模で上限制御）。">
+                <span class="info-tip" tabindex="0" title="メールアドレス総数ではなく契約単位のユニーク数です。未入力の場合、保有配信総数だけでは通常試算に自動算入されません（暫定仮説採用時は50%仮定可）。">
                   <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
                 </span>
               </span>
@@ -796,7 +796,7 @@
               </div>
             </label>
             <label class="field">
-              <span class="field-label">保有メール配信可能総数（参考）</span>
+              <span class="field-label">保有メール配信可能総数（参考・上限）</span>
               <div class="num-input-group">
                 <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
                   data-cond-field="emailListCount" data-min="0" data-decimals="0" placeholder="未入力"
@@ -984,7 +984,17 @@
       if (tVisit) tVisit.textContent = (hasTrial || hasInq) ? '補完不要' : (hasVisit ? '適用中' : '');
     }
 
-    // メール・ストック重複・市場上限状態の補足表示（入力フォーカス維持のためDOM再構築せずテキストのみ更新）
+    // メール・適合顧客・接触計画・重複・市場上限状態の補足表示（入力フォーカス維持のためDOM再構築せずテキストのみ更新）
+    const emailFitWrap = $('wrap-emailFitUniqueCustomers');
+    if (emailFitWrap) {
+      const needsFit = ch.includes('email') &&
+        !isNum(inp.emailFitUniqueCustomers) &&
+        !(isNum(inp.emailMonthlyNewAdditions) && inp.emailMonthlyNewAdditions > 0) &&
+        !inp.adoptProvisionalFallback &&
+        inp.emailMonthlyContactCount !== 0 &&
+        inp.emailListCount !== 0;
+      emailFitWrap.classList.toggle('is-required-empty', needsFit);
+    }
     const emailNoteEl = $('email-stock-status-note');
     if (emailNoteEl) {
       const hasTotalM = isNum(inp.totalMarketSize) && inp.totalMarketSize >= 0;
@@ -993,18 +1003,31 @@
         ? Math.min(inp.totalMarketSize, inp.targetMarketSize)
         : (hasTargetM ? inp.targetMarketSize : (hasTotalM ? inp.totalMarketSize : Infinity));
       const notes = [];
+      const hasFitOrProv = (isNum(inp.emailFitUniqueCustomers) && inp.emailFitUniqueCustomers > 0) ||
+        (inp.adoptProvisionalFallback && isNum(inp.emailListCount) && inp.emailListCount > 0);
       if (!isNum(inp.emailFitUniqueCustomers) && isNum(inp.emailListCount) && inp.emailListCount > 0) {
-        const estRatio = inp.customerType === 'BtoB' ? 50 : 70;
-        notes.push(`適合ユニーク数未入力のため配信総数の暫定${estRatio}%を適合母数として仮定中`);
+        if (inp.adoptProvisionalFallback) {
+          notes.push('適合ユニーク顧客数未入力のため、暫定仮説（配信総数の50%・市場上限内）を明示採用して試算中');
+        } else {
+          notes.push('※「販売対象に適合するユニーク顧客数」が未入力のため、保有配信総数からの獲得は通常試算へ未算入（0件）です。適合数を入力するか暫定仮説で試算してください');
+        }
+      }
+      if (hasFitOrProv && !isNum(inp.emailMonthlyContactCount)) {
+        notes.push('月間接触数が未入力のため初期適合リストを3か月で順次接触する暫定仮説で試算中（確定計画ではありません）');
       }
       if (mktCeil < Infinity && (
         (isNum(inp.emailFitUniqueCustomers) && inp.emailFitUniqueCustomers > mktCeil) ||
-        (isNum(inp.emailListCount) && inp.emailListCount > mktCeil)
+        (inp.adoptProvisionalFallback && isNum(inp.emailListCount) && inp.emailListCount > mktCeil)
       )) {
         notes.push(`販売対象市場上限（${fmtInt(mktCeil)}件）でユニーク顧客プールを上限制御中`);
       }
       if (ch.includes('existing_upsell') && inp.emailRelationship === 'existing') {
-        notes.push('関係性「既存取引」かつ「既存顧客への追加販売」選択中のため重複顧客数をメールプールから自動控除中');
+        if (isNum(inp.existingCustomers) && isNum(inp.fitExistingCustomers) && isNum(inp.emailFitUniqueCustomers) &&
+          (inp.fitExistingCustomers + inp.emailFitUniqueCustomers > inp.existingCustomers)) {
+          notes.push('※適合既存顧客数とメール適合ユニーク数の合計が既存取引顧客総数を超えています（累計上限は既存取引顧客総数で制御）');
+        } else {
+          notes.push('「既存顧客への追加販売」の対象顧客と重複しないよう入力してください（同月並走時は重複接触12%控除を適用）');
+        }
       }
       emailNoteEl.textContent = notes.join(' ／ ');
     }
@@ -1259,18 +1282,64 @@
         </div>
       `;
     } else {
-      const stdBase = result.scenarios.standard.channelBase;
-      if (stdBase.notes.hasOverlapAdjustment) {
-        el.innerHTML = `
+      const stdScen = result.scenarios.standard;
+      const bannerParts = [];
+      let bindAdopt = false;
+      let bindCancel = false;
+
+      if (suf.partialEmailMissingFit) {
+        bannerParts.push(`
+          <div class="banner banner-warn">
+            <div class="banner-main">
+              ${iconSvg('warning')}
+              <div><strong>メール保有リスト未算入：</strong>「販売対象に適合するユニーク顧客数」が未入力のため、保有配信総数分は0件扱いとし他チャネルのみで試算しています。</div>
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="btn-adopt-provisional">メール保有リストも暫定仮説で試算</button>
+          </div>
+        `);
+        bindAdopt = true;
+      } else if (suf.usedProvisionalEmailFit) {
+        bannerParts.push(`
+          <div class="banner banner-warn">
+            <div class="banner-main">
+              ${iconSvg('warning')}
+              <div><strong>メール保有リストに暫定仮説を適用中：</strong> 適合ユニーク顧客数未入力のため配信総数の50%を暫定仮定しています。</div>
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="btn-cancel-provisional">暫定仮説を解除</button>
+          </div>
+        `);
+        bindCancel = true;
+      }
+
+      if (stdScen.totalOverlapDiscount36 > 0) {
+        bannerParts.push(`
           <div class="banner">
             <div class="banner-main">
               ${iconSvg('info')}
-              <div>営業チャネルとWeb・広告チャネルの併用に伴い、重複接触控除（12%・月約 ${fmtDec1(stdBase.overlapDiscount)} 件）を適用しています。</div>
+              <div>複数チャネルが同月に並走する期間（${stdScen.activeOverlapMonths}か月間）について、月次活動量に基づく重複接触控除（最小側の12%・36か月累計 約 ${fmtDec1(stdScen.totalOverlapDiscount36)} 件）を適用しています。</div>
             </div>
           </div>
-        `;
-      } else {
-        el.innerHTML = '';
+        `);
+      }
+
+      el.innerHTML = bannerParts.join('');
+      if (bindAdopt) {
+        const btn = $('btn-adopt-provisional');
+        if (btn) {
+          btn.onclick = () => {
+            state.inputs.adoptProvisionalFallback = true;
+            recalculateAndRender({ preserveCondInputs: false });
+          };
+        }
+      }
+      if (bindCancel) {
+        const btn = $('btn-cancel-provisional');
+        if (btn) {
+          btn.onclick = () => {
+            state.inputs.adoptProvisionalFallback = false;
+            recalculateAndRender({ preserveCondInputs: false });
+          };
+        }
       }
     }
   }
