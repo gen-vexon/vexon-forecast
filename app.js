@@ -123,13 +123,25 @@
       return { kind: 'intermediate' };
     }
 
-    // 小数入力途中（例: "12."）
+    // 小数入力途中（例: "12." / "0." / "-0."）
     if (decimals > 0 && /^-?\d+\.$/.test(norm)) {
       if (!allowNegative && norm.startsWith('-')) return { kind: 'invalid' };
-      let partial = Number(norm.slice(0, -1));
+      const partial = Number(norm.slice(0, -1));
       if (!Number.isFinite(partial)) return { kind: 'invalid' };
-      if (isNum(opts.min) && partial < opts.min) partial = opts.min;
-      if (isNum(opts.max) && partial > opts.max) partial = opts.max;
+
+      if (!norm.startsWith('-')) {
+        if (isNum(opts.max) && partial > opts.max) return { kind: 'invalid' };
+        if (isNum(opts.min) && partial < opts.min) {
+          if (partial + 1 <= opts.min) return { kind: 'invalid' };
+          return { kind: 'intermediate' };
+        }
+      } else {
+        if (isNum(opts.min) && partial < opts.min) return { kind: 'invalid' };
+        if (isNum(opts.max) && partial > opts.max) {
+          if (partial - 1 >= opts.max) return { kind: 'invalid' };
+          return { kind: 'intermediate' };
+        }
+      }
       return { kind: 'valid', value: partial, keepRawWhileFocused: true };
     }
 
@@ -141,18 +153,15 @@
       return { kind: 'invalid' };
     }
 
-    let num = Number(norm);
-    if (!Number.isFinite(num)) return { kind: 'invalid' };
+    const rawNum = Number(norm);
+    if (!Number.isFinite(rawNum)) return { kind: 'invalid' };
+    if (isNum(opts.min) && rawNum < opts.min) return { kind: 'invalid' };
+    if (isNum(opts.max) && rawNum > opts.max) return { kind: 'invalid' };
 
-    if (decimals === 0) {
-      num = Math.round(num);
-    } else {
-      const factor = Math.pow(10, decimals);
-      num = Math.round(num * factor) / factor;
-    }
-
-    if (isNum(opts.min) && num < opts.min) num = opts.min;
-    if (isNum(opts.max) && num > opts.max) num = opts.max;
+    const factor = Math.pow(10, decimals);
+    const num = decimals === 0 ? Math.round(rawNum) : Math.round(rawNum * factor) / factor;
+    if (isNum(opts.min) && num < opts.min) return { kind: 'invalid' };
+    if (isNum(opts.max) && num > opts.max) return { kind: 'invalid' };
 
     return { kind: 'valid', value: num };
   }
@@ -409,7 +418,7 @@
             if (old.initial !== undefined && Number.isFinite(Number(old.initial)) && Number(old.initial) >= 0) {
               defaults.initialContracts = Number(old.initial);
             }
-            if (old.market !== undefined && Number.isFinite(Number(old.market)) && Number(old.market) > 0) {
+            if (old.market !== undefined && old.market !== null && String(old.market).trim() !== '' && Number.isFinite(Number(old.market)) && Number(old.market) >= 0) {
               defaults.totalMarketSize = Number(old.market);
             }
             state.inputs = defaults;
@@ -1469,7 +1478,7 @@
     // 目標年間売上との参考比較（予測値とは混同しない）
     const targetRevBox = $('target-revenue-comparison');
     if (targetRevBox) {
-      if (isNum(fin.targetAnnualRevenue) && fin.targetAnnualRevenue > 0 && !result.scenarios.standard.isInsufficient) {
+      if (isNum(fin.targetAnnualRevenue) && fin.targetAnnualRevenue >= 0 && !result.scenarios.standard.isInsufficient) {
         const stdYears = result.annualSummaries.standard;
         const y3Rev = stdYears[2] ? stdYears[2].annualRevenue : 0;
         const diff = y3Rev - fin.targetAnnualRevenue;
@@ -2226,7 +2235,7 @@
       ['D.販売・マーケティング', '営業担当者数 / 月間営業件数', `${optVal(inp.salesReps, '名')} / ${optVal(inp.monthlySalesCalls, '件')}`],
       ['D.販売・マーケティング', 'メール配信可能数 / 月間広告予算', `${optVal(inp.emailListCount, '件')} / ${optVal(inp.monthlyAdBudget, '円')}`],
       ['D.販売・マーケティング', 'Web訪問数 / 問い合わせ数 / 無料体験登録数', `${optVal(inp.monthlyWebVisits, 'UU')} / ${optVal(inp.monthlyWebInquiries, '件')} / ${optVal(inp.monthlyFreeTrials, '件')}`],
-      ['D.販売・マーケティング', '年間セミナー回数 / 販売代理店数 / 今後の方針', `${optVal(inp.annualSeminars, '回')} / ${optVal(inp.partnerCount, '社')} / ${inp.activityTrend}`],
+      ['D.販売・マーケティング', '年間セミナー回数 / 1回見込リード数 / 販売代理店数 / 今後の方針', `${optVal(inp.annualSeminars, '回')} / ${optVal(inp.seminarLeadsPerEvent, '件')} / ${optVal(inp.partnerCount, '社')} / ${inp.activityTrend}`],
       ['E.サービス特性', '利用頻度 / 業務依存度 / 利用範囲 / 導入容易さ / 乗換容易さ', `${inp.usageFrequency} / ${inp.businessDependency} / ${inp.usageScope} / ${inp.easeOfAdoption} / ${inp.easeOfSwitchingOut}`],
       ['E.サービス特性', 'データ蓄積 / 需要継続性 / 機能優位性 / 効果明確さ / サポート', `${inp.dataAccumulation} / ${inp.demandContinuity} / ${inp.functionalAdvantage} / ${inp.clarityOfEffect} / ${inp.hasOnboardingSupport}`],
       ['F.類似サービス実績', '対象顧客数 / 初年度新規 / 月平均新規 / 解約率 / 体験転換率', `${optVal(inp.simTargetCustomers)} / ${optVal(inp.simFirstYearNew)} / ${optVal(inp.simMonthlyNew)} / ${optVal(inp.simChurnRate, '%')} / ${optVal(inp.simTrialConvRate, '%')}`],
@@ -2271,6 +2280,11 @@
     {
       const ovFlags = res.overrideFlags.baseExternalMonthlyNew;
       const hasOv = Engine.SCENARIO_KEYS.some((sc) => ovFlags[sc]);
+      const stdNotes = res.scenarios.standard.channelBase.notes;
+      const noteParts = [];
+      if (stdNotes && stdNotes.directSourceNote && stdNotes.directSourceNote !== '未選択') noteParts.push(`直接営業: ${stdNotes.directSourceNote}`);
+      if (stdNotes && stdNotes.seoSourceNote && stdNotes.seoSourceNote !== '未選択') noteParts.push(`SEO・Web: ${stdNotes.seoSourceNote}`);
+      if (stdNotes && stdNotes.adsSourceNote && stdNotes.adsSourceNote !== '未選択') noteParts.push(`Web広告: ${stdNotes.adsSourceNote}`);
       rows.push([
         '予測条件（チャネル積算結果）',
         '新規顧客からの月間基準獲得数 (件/月)',
@@ -2283,7 +2297,7 @@
         round2(res.scenarios.aggressive.channelBase.effectiveExternalMonthly),
         hasOv ? '手動直接調整あり' : 'チャネル別転換率から自動積算',
         res.proposalBundle.sufficiency.status === 'insufficient_data' ? '推定不能' : '暫定仮説',
-        '選択チャネルの活動量×各段階転換率－営業/Web重複調整',
+        `選択チャネルの活動量×各段階転換率－営業/Web重複調整${noteParts.length ? '（標準内訳: ' + noteParts.join(' / ') + '）' : ''}`,
         '',
         ''
       ]);

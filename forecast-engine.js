@@ -148,6 +148,11 @@
     return y + '-' + String(m).padStart(2, '0');
   }
 
+  function getConfirmedFreeTrialMonths(inputs) {
+    const trialLagMap = { none: 0, '14d': 0.5, '1m': 1.0, '2m': 2.0, '3m': 3.0 };
+    return inputs.hasFreeTrial === 'yes' ? (trialLagMap[inputs.freeTrialPeriod] ?? 1.0) : 0;
+  }
+
   /**
    * 定性評価（市場環境・サービス特性）から制限付きの補正乗数を算出（過大変動を防止）
    */
@@ -314,11 +319,12 @@
     const hasPositiveExisting =
       channels.includes('existing_upsell') && exPool.known && exPool.pool > 0;
 
+    const activeDirectVal = isNum(inputs.monthlySalesCalls)
+      ? inputs.monthlySalesCalls
+      : (isNum(inputs.salesReps) ? inputs.salesReps : (isNum(inputs.simSalesMonthlyWins) ? inputs.simSalesMonthlyWins : null));
+
     const hasPositiveDirect =
-      channels.includes('direct_sales') &&
-      ((isNum(inputs.monthlySalesCalls) && inputs.monthlySalesCalls > 0) ||
-        (isNum(inputs.salesReps) && inputs.salesReps > 0) ||
-        (isNum(inputs.simSalesMonthlyWins) && inputs.simSalesMonthlyWins > 0));
+      channels.includes('direct_sales') && isNum(activeDirectVal) && activeDirectVal > 0;
 
     const hasPositiveEmail =
       channels.includes('email') && isNum(inputs.emailListCount) && inputs.emailListCount > 0;
@@ -326,21 +332,34 @@
     const hasPositiveAds =
       channels.includes('web_ads') && isNum(inputs.monthlyAdBudget) && inputs.monthlyAdBudget > 0;
 
+    const activeSeoVal = isNum(inputs.monthlyFreeTrials)
+      ? inputs.monthlyFreeTrials
+      : (isNum(inputs.monthlyWebInquiries) ? inputs.monthlyWebInquiries : (isNum(inputs.monthlyWebVisits) ? inputs.monthlyWebVisits : null));
+
     const hasPositiveSeo =
-      channels.includes('seo_web') &&
-      ((isNum(inputs.monthlyFreeTrials) && inputs.monthlyFreeTrials > 0) ||
-        (isNum(inputs.monthlyWebInquiries) && inputs.monthlyWebInquiries > 0) ||
-        (isNum(inputs.monthlyWebVisits) && inputs.monthlyWebVisits > 0));
+      channels.includes('seo_web') && isNum(activeSeoVal) && activeSeoVal > 0;
 
     const hasPositiveSeminar =
-      channels.includes('seminar') && isNum(inputs.annualSeminars) && inputs.annualSeminars > 0;
+      channels.includes('seminar') &&
+      isNum(inputs.annualSeminars) &&
+      inputs.annualSeminars > 0 &&
+      (!isNum(inputs.seminarLeadsPerEvent) || inputs.seminarLeadsPerEvent > 0);
 
     const hasPositivePartner =
       channels.includes('partner') && isNum(inputs.partnerCount) && inputs.partnerCount > 0;
 
+    const hasEnteredExternalChannelInput =
+      (channels.includes('direct_sales') && isNum(activeDirectVal)) ||
+      (channels.includes('seo_web') && isNum(activeSeoVal)) ||
+      (channels.includes('web_ads') && isNum(inputs.monthlyAdBudget)) ||
+      (channels.includes('seminar') && isNum(inputs.annualSeminars)) ||
+      (channels.includes('partner') && isNum(inputs.partnerCount)) ||
+      (channels.includes('email') && isNum(inputs.emailListCount));
+
     const hasPositiveSimilarNew =
-      (isNum(inputs.simMonthlyNew) && inputs.simMonthlyNew > 0) ||
-      (isNum(inputs.simFirstYearNew) && inputs.simFirstYearNew > 0);
+      !hasEnteredExternalChannelInput &&
+      ((isNum(inputs.simMonthlyNew) && inputs.simMonthlyNew > 0) ||
+        (isNum(inputs.simFirstYearNew) && inputs.simFirstYearNew > 0));
 
     const hasPrice = isNum(inputs.monthlyPrice);
 
@@ -385,11 +404,7 @@
       else if (!exPool.known) hasUnknownSelectedChannel = true;
     }
     if (channels.includes('direct_sales')) {
-      if (
-        inputs.monthlySalesCalls === 0 ||
-        (inputs.salesReps === 0 && inputs.monthlySalesCalls === null) ||
-        (inputs.monthlySalesCalls === null && inputs.salesReps === null && inputs.simSalesMonthlyWins === 0)
-      ) {
+      if (activeDirectVal === 0) {
         explicitZeroChecks.push('営業活動0件');
       } else {
         hasUnknownSelectedChannel = true;
@@ -404,15 +419,18 @@
       else hasUnknownSelectedChannel = true;
     }
     if (channels.includes('seo_web')) {
-      if (inputs.monthlyFreeTrials === 0 || inputs.monthlyWebInquiries === 0 || inputs.monthlyWebVisits === 0) {
+      if (activeSeoVal === 0) {
         explicitZeroChecks.push('Web流入0件');
       } else {
         hasUnknownSelectedChannel = true;
       }
     }
     if (channels.includes('seminar')) {
-      if (inputs.annualSeminars === 0) explicitZeroChecks.push('セミナー開催0回');
-      else hasUnknownSelectedChannel = true;
+      if (inputs.annualSeminars === 0 || (isNum(inputs.annualSeminars) && inputs.seminarLeadsPerEvent === 0)) {
+        explicitZeroChecks.push('セミナー見込0件');
+      } else {
+        hasUnknownSelectedChannel = true;
+      }
     }
     if (channels.includes('partner')) {
       if (inputs.partnerCount === 0) explicitZeroChecks.push('代理店0社');
@@ -556,8 +574,7 @@
     // --------------------------------------------------
     // 2. 契約・課金開始までのリードタイム（か月）
     // --------------------------------------------------
-    const trialLagMap = { none: 0, '14d': 0.5, '1m': 1.0, '2m': 2.0, '3m': 3.0 };
-    const trialMonths = inputs.hasFreeTrial === 'yes' ? (trialLagMap[inputs.freeTrialPeriod] ?? 1.0) : 0;
+    const trialMonths = getConfirmedFreeTrialMonths(inputs);
     let decisionLagStd = 0;
     if (inputs.customerType === 'BtoB') {
       if (inputs.customerScale === 'enterprise') decisionLagStd += 1.5;
@@ -572,9 +589,9 @@
     }
 
     const totalExtraLag = decisionLagStd + postTrialFollowupLag;
-    const leadStd = round1(clamp(trialMonths + totalExtraLag, 0, 6));
-    const leadCons = round1(clamp(leadStd + (inputs.customerType === 'BtoB' ? 1.0 : 0.5), 0.5, 9));
-    const leadAgg = round1(clamp(Math.max(trialMonths * 0.5, leadStd - 0.5), 0, 6));
+    const leadStd = round1(clamp(trialMonths + totalExtraLag, trialMonths, 9));
+    const leadCons = round1(clamp(leadStd + (inputs.customerType === 'BtoB' ? 1.0 : 0.5), Math.max(0.5, trialMonths), 12));
+    const leadAgg = round1(clamp(Math.max(trialMonths, leadStd - 0.5), trialMonths, 9));
 
     const hasUserTrialSetting = inputs.hasFreeTrial === 'yes' || inputs.hasFreeTrial === 'no';
     const leadTimeProposal = {
@@ -591,10 +608,10 @@
       },
       basisType: BASIS_TYPES.HYPOTHESIS,
       secondaryBasis: hasUserTrialSetting ? BASIS_TYPES.USER_PLAN : null,
-      reason: `利用者が指定した無料体験期間（${trialMonths}か月相当）を基礎としつつ、体験後フォローアップ遅行転換（+${postTrialFollowupLag}か月）および決裁・導入準備期間（+${decisionLagStd}か月）の暫定仮説を加味しました。`,
+      reason: `利用者が指定した無料体験期間（${trialMonths}か月相当）を確定下限としつつ、体験後フォローアップ遅行転換（+${postTrialFollowupLag}か月）および決裁・導入準備期間（+${decisionLagStd}か月）の暫定仮説を加味しました。`,
       benchmarkIds: inputs.hasFreeTrial === 'yes' ? ['chartmogul_conversion_2026', 'fpp3_new_product'] : ['fpp3_new_product'],
-      formula: `標準リードタイム = 無料体験(${trialMonths}か月) + 体験後転換遅行(${postTrialFollowupLag}か月) + 決裁準備(${decisionLagStd}か月)`,
-      assumptions: '見込客獲得から初回有料課金（MRR計上）までの月数ラグ（小数0.5か月等は当月と翌月に按分）。2026年Conversion Reportの転換率は6か月以内の累計転換であるため、カード事前登録必須以外は+0.5か月の遅行を加味（無料体験期間のみ利用者計画値、遅延幅・シナリオ幅は暫定仮説）。'
+      formula: `標準リードタイム = 無料体験(${trialMonths}か月) + 体験後転換遅行(${postTrialFollowupLag}か月) + 決裁準備(${decisionLagStd}か月)（下限=${trialMonths}か月）`,
+      assumptions: '見込客獲得から初回有料課金（MRR計上）までの月数ラグ（小数0.5か月等は当月と翌月に按分）。無料体験が「あり」の場合、全シナリオの自動推定下限は設定された無料体験期間を下回りません（手動上書き時は指定値を優先）。また事前引合・紹介における検討ラグ短縮も無料体験期間未満には短縮しません。2026年Conversion Reportの転換率は6か月以内の累計転換であるため、カード事前登録必須以外は+0.5か月の遅行を加味。'
     };
 
     // --------------------------------------------------
@@ -628,7 +645,7 @@
         : '事前問い合わせ・購入意向・テスト導入が未入力（または0件）のため0件としています。',
       benchmarkIds: ['fpp3_new_product', 'hypothesis_prelaunch_pipeline'],
       formula: 'テスト導入×50% + 購入意向×35% + 事前問合せ×15%（標準シナリオ）',
-      assumptions: '販売開始後1〜4か月目（リードタイム考慮後）に初動集中型で順次有料契約化する想定。事前3項目および既存顧客追加販売の対象母数に同一顧客を重複入力しない前提。'
+      assumptions: '販売開始後1〜4か月目（無料体験期間を下限としつつ検討ラグを半減したリードタイム適用後）に初動集中型で順次有料契約化する想定。事前3項目および既存顧客追加販売の対象母数に同一顧客を重複入力しない前提。'
     };
 
     // --------------------------------------------------
@@ -680,6 +697,12 @@
     } else if (!exPoolInfo.known) {
       exBasis = BASIS_TYPES.INSUFFICIENT;
       exReason = '「既存顧客への追加販売」が選択されていますが、既存取引顧客数・適合顧客数が未入力のため獲得件数を確定できません。';
+    } else if (exPoolInfo.pool === 0) {
+      exRateStd = 0;
+      exRateCons = 0;
+      exRateAgg = 0;
+      exBasis = BASIS_TYPES.USER_PLAN;
+      exReason = '対象となる適合既存顧客数が0件と入力されているため0%としています。';
     } else {
       exReason = `${exPoolInfo.note}（${exPoolInfo.pool}件）に対する36か月累計クロスセル導入率の暫定仮説（基準15%×環境特性補正${qual.convFactor}）です。`;
     }
@@ -834,7 +857,7 @@
       reason: trialReason,
       benchmarkIds: trialBenchmarkIds,
       formula: trialFormula,
-      assumptions: `分母は無料体験登録者数（2026年調査における「登録後6か月以内の有料転換率」）。積極は上位25%水準、保守は50%水準を下回るシナリオ範囲を参考設定。Web訪問数のみ入力時は前段に「訪問→体験登録率（基準 ${visitorRates.label}）」を適用し、リードタイムと整合させて計上。`
+      assumptions: `分母は無料体験登録者数（2026年調査における「登録後6か月以内の有料転換率」）。積極は上位25%水準、保守は50%水準を下回るシナリオ範囲を参考設定。SEO・Webの「月間無料体験登録数」およびWeb訪問数からの体験登録（基準 ${visitorRates.label}）に適用し、Web広告等のリード数分母には適用しません。`
     };
 
     // --------------------------------------------------
@@ -857,10 +880,10 @@
         aggressive: inqAgg
       },
       basisType: BASIS_TYPES.HYPOTHESIS,
-      reason: `資料請求・問い合わせ・展示会名刺・広告獲得リードから契約に至る転換率の暫定仮説（基準20%×環境特性補正${qual.convFactor}）です。`,
+      reason: `資料請求・問い合わせ・広告獲得リード・展示会名刺・メール反応リードから契約に至る転換率の暫定仮説（基準20%×環境特性補正${qual.convFactor}）です。`,
       benchmarkIds: ['hypothesis_inbound_channels'],
-      formula: 'リード経由契約数 = 月間獲得リード・問合せ数 × 問い合わせ契約率（分母：顕在問合せ・リード数）',
-      assumptions: 'SEO/Webでは「無料体験登録数＞問い合わせ数＞Web訪問数」の優先順で最も直接的な入力指標1つを使用し重複計上を防止。'
+      formula: 'リード経由契約数 = 月間獲得リード・問合せ数 × 問い合わせ・リード契約率（Web広告は 月間広告予算 ÷ 想定リード獲得単価CPL × 本契約率）',
+      assumptions: '分母は顕在問い合わせ・獲得リード数（無料体験登録者数とは区別）。Web問い合わせ、Web広告（予算÷想定リード獲得単価CPL）、セミナー見込リード（×0.7補正）、メール反応リードに適用。SEO/Webでは「無料体験登録数＞問い合わせ数＞Web訪問数」の優先順で最も直接的な入力指標1つを使用し重複計上を防止。'
     };
 
     // --------------------------------------------------
@@ -1011,7 +1034,7 @@
         if (isNum(inputs.monthlySalesCalls)) {
           directCallsUsed = inputs.monthlySalesCalls;
           directSourceNote = `月間営業件数 ${directCallsUsed}件`;
-        } else if (isNum(inputs.salesReps) && inputs.salesReps > 0) {
+        } else if (isNum(inputs.salesReps) && inputs.salesReps >= 0) {
           directCallsUsed = inputs.salesReps * 40; // 1人月40件アプローチの暫定仮説
           directSourceNote = `営業担当者 ${inputs.salesReps}名（暫定40件/月・人）`;
         }
@@ -1045,29 +1068,33 @@
       }
     }
 
-    // 3. Web広告（広告予算÷想定リード獲得単価CPL×転換率）
+    // 3. Web広告（広告予算÷想定リード獲得単価CPL×問い合わせ・リード契約率）
     let adsMonthly = 0;
     let adsSourceNote = '未選択';
-    if (channels.includes('web_ads') && isNum(inputs.monthlyAdBudget) && inputs.monthlyAdBudget > 0) {
-      const price = Number(inputs.monthlyPrice) || 5000;
-      const baseCpl = inputs.customerType === 'BtoC'
-        ? clamp(price * 1.2, 2500, 12000)
-        : inputs.customerType === 'BtoB'
-          ? clamp(Math.max(9000, price * 1.8), 9000, 45000)
-          : clamp(Math.max(6000, price * 1.5), 6000, 35000);
-      const cpl = scenarioKey === 'conservative' ? baseCpl * 1.35 : scenarioKey === 'aggressive' ? baseCpl * 0.75 : baseCpl;
-      const estimatedLeads = inputs.monthlyAdBudget / cpl;
-      const convRate = inputs.hasFreeTrial === 'yes'
-        ? (scParams.trialConversionRate / 100)
-        : (scParams.inquiryConversionRate / 100);
-      adsMonthly = estimatedLeads * convRate;
-      adsSourceNote = `月間広告予算 ${inputs.monthlyAdBudget.toLocaleString()}円 ÷ 想定リード単価 ${Math.round(cpl).toLocaleString()}円 × 転換率`;
+    if (channels.includes('web_ads')) {
+      if (isNum(inputs.monthlyAdBudget) && inputs.monthlyAdBudget > 0) {
+        const price = isNum(inputs.monthlyPrice) ? Math.max(0, inputs.monthlyPrice) : 5000;
+        const baseCpl = inputs.customerType === 'BtoC'
+          ? clamp(price * 1.2, 2500, 12000)
+          : inputs.customerType === 'BtoB'
+            ? clamp(Math.max(9000, price * 1.8), 9000, 45000)
+            : clamp(Math.max(6000, price * 1.5), 6000, 35000);
+        const cpl = scenarioKey === 'conservative' ? baseCpl * 1.35 : scenarioKey === 'aggressive' ? baseCpl * 0.75 : baseCpl;
+        const estimatedLeads = inputs.monthlyAdBudget / cpl;
+        const convRate = scParams.inquiryConversionRate / 100;
+        adsMonthly = estimatedLeads * convRate;
+        adsSourceNote = `月間広告予算 ${inputs.monthlyAdBudget.toLocaleString()}円 ÷ 想定リード単価 ${Math.round(cpl).toLocaleString()}円 × 問い合わせ・リード契約率 ${scParams.inquiryConversionRate}%`;
+      } else if (inputs.monthlyAdBudget === 0) {
+        adsSourceNote = '月間広告予算 0円';
+      } else {
+        adsSourceNote = '月間広告予算が未入力';
+      }
     }
 
     // 4. セミナー・展示会
     let seminarMonthly = 0;
     if (channels.includes('seminar') && isNum(inputs.annualSeminars) && inputs.annualSeminars > 0) {
-      const leadsPerEvent = isNum(inputs.seminarLeadsPerEvent) && inputs.seminarLeadsPerEvent > 0
+      const leadsPerEvent = isNum(inputs.seminarLeadsPerEvent) && inputs.seminarLeadsPerEvent >= 0
         ? inputs.seminarLeadsPerEvent
         : (inputs.customerType === 'BtoB' ? 15 : inputs.customerType === 'BtoC' ? 25 : 20);
       const monthlyLeads = (inputs.annualSeminars / 12) * leadsPerEvent;
@@ -1084,15 +1111,23 @@
     // 6. メール・メルマガ（配信リスト上限は月次ループ側でも管理）
     let emailMonthly = 0;
     if (channels.includes('email') && isNum(inputs.emailListCount) && inputs.emailListCount > 0) {
-      // 月間クリック・反応率 1.2% × 問合せ/体験転換率
+      // 月間クリック・反応率 1.2% × 問合せ・リード契約率
       const reactRate = scenarioKey === 'conservative' ? 0.007 : scenarioKey === 'aggressive' ? 0.018 : 0.012;
       emailMonthly = inputs.emailListCount * reactRate * (scParams.inquiryConversionRate / 100);
     }
 
     // 7. 類似サービスの月間新規実績のみ入力され、個別チャネル数値が未入力の場合の補完
+    const hasEnteredExternalChannelInput =
+      (channels.includes('direct_sales') && (isNum(inputs.monthlySalesCalls) || isNum(inputs.salesReps) || isNum(inputs.simSalesMonthlyWins))) ||
+      (channels.includes('seo_web') && (isNum(inputs.monthlyFreeTrials) || isNum(inputs.monthlyWebInquiries) || isNum(inputs.monthlyWebVisits))) ||
+      (channels.includes('web_ads') && isNum(inputs.monthlyAdBudget)) ||
+      (channels.includes('seminar') && isNum(inputs.annualSeminars)) ||
+      (channels.includes('partner') && isNum(inputs.partnerCount)) ||
+      (channels.includes('email') && isNum(inputs.emailListCount));
+
     let similarFallbackMonthly = 0;
     const rawChannelSum = directMonthly + seoMonthly + adsMonthly + seminarMonthly + partnerMonthly + emailMonthly;
-    if (rawChannelSum === 0) {
+    if (!hasEnteredExternalChannelInput && rawChannelSum === 0) {
       if (isNum(inputs.simMonthlyNew) && inputs.simMonthlyNew >= 0) {
         const mult = scenarioKey === 'conservative' ? 0.7 : scenarioKey === 'aggressive' ? 1.3 : 1.0;
         similarFallbackMonthly = inputs.simMonthlyNew * mult;
@@ -1233,9 +1268,14 @@
     }
 
     // リードタイムシフト（無料体験・導入審査期間）
-    // テスト導入・事前引合は既に事前接触済みのためリードタイムを半分（最短0）として扱う
-    const shiftedPrelaunch = applyLeadTimeShift(rawPrelaunch, Math.max(0, scParams.leadTimeMonths * 0.5));
-    const shiftedExisting = applyLeadTimeShift(rawExisting, scParams.leadTimeMonths);
+    // テスト導入・事前引合は検討期間を半分として扱うが、無料体験期間が設定されている場合は体験期間未満に短縮しない
+    const trialMonthsFloor = getConfirmedFreeTrialMonths(inputs);
+    const leadMonths = Math.max(0, Number(scParams.leadTimeMonths) || 0);
+    const shortenedLead = leadMonths >= trialMonthsFloor
+      ? trialMonthsFloor + (leadMonths - trialMonthsFloor) * 0.5
+      : leadMonths;
+    const shiftedPrelaunch = applyLeadTimeShift(rawPrelaunch, shortenedLead);
+    const shiftedExisting = applyLeadTimeShift(rawExisting, leadMonths);
 
     // 新規顧客（チャネル別基準値）
     const channelBase = computeChannelMonthlyBase(inputs, scParams, scenarioKey, sufficiency.status);
@@ -1247,7 +1287,6 @@
     let cumEmailWins = 0;
 
     // 外部新規獲得（月別の獲得発生 → リードタイムシフトは月次ループ内のパイプラインキューで処理し市場飽和と紹介を正確に反映）
-    const leadMonths = Math.max(0, Number(scParams.leadTimeMonths) || 0);
     const leadWhole = Math.floor(leadMonths);
     const leadFrac = leadMonths - leadWhole;
     const pendingExternalPaid = new Array(48).fill(0);
@@ -1341,9 +1380,9 @@
         pendingExternalPaid[t + leadWhole + 1] += generatedExternal * leadFrac;
       }
 
-      // 紹介・口コミ（前月末有効契約数×月間紹介率×未飽和度、リードタイム半分で有料化）
+      // 紹介・口コミ（前月末有効契約数×月間紹介率×未飽和度、検討期間は半減するが無料体験期間未満には短縮しない）
       const generatedReferral = prevActive * (clamp(scParams.referralMonthlyRate, 0, 20) / 100) * saturationDamping;
-      const refLead = Math.max(0, leadMonths * 0.5);
+      const refLead = shortenedLead;
       const refWhole = Math.floor(refLead);
       const refFrac = refLead - refWhole;
       if (t + refWhole < pendingReferralPaid.length) {
@@ -1722,10 +1761,12 @@
       });
     }
 
-    // 5. 販売開始・課金開始時期（リードタイム +2か月遅延 〜 -1か月短縮）
+    // 5. 販売開始・課金開始時期（リードタイム +2か月遅延 〜 -1か月短縮・無料体験期間を下限維持）
     {
+      const trialFloor = getConfirmedFreeTrialMonths(inputs);
+      const minLeadForSens = std.leadTimeMonths >= trialFloor ? trialFloor : 0;
       const delayedLead = round1(std.leadTimeMonths + 2.0);
-      const fasterLead = round1(Math.max(0, std.leadTimeMonths - 1.0));
+      const fasterLead = round1(Math.max(minLeadForSens, std.leadTimeMonths - 1.0));
       items.push({
         id: 'lead_time',
         name: '課金開始時期（リードタイム変動）',
