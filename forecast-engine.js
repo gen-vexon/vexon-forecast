@@ -10,6 +10,7 @@
     MEASURED: '実測値',
     SIMILAR: '類似実績',
     STATISTICS: '外部統計',
+    STAT_ESTIMATE: '外部統計を参考にした推定値',
     USER_PLAN: 'ユーザー入力・計画値',
     HYPOTHESIS: '暫定仮説',
     INSUFFICIENT: '推定不能'
@@ -43,6 +44,7 @@
       billingUnit: '',
       hasFreeTrial: 'unknown',
       freeTrialPeriod: 'none',
+      freeTrialCardRequired: 'unknown',
       minContractMonths: 0,
 
       // B. 市場環境
@@ -383,7 +385,11 @@
       else if (!exPool.known) hasUnknownSelectedChannel = true;
     }
     if (channels.includes('direct_sales')) {
-      if (inputs.monthlySalesCalls === 0 || (inputs.salesReps === 0 && inputs.monthlySalesCalls === null)) {
+      if (
+        inputs.monthlySalesCalls === 0 ||
+        (inputs.salesReps === 0 && inputs.monthlySalesCalls === null) ||
+        (inputs.monthlySalesCalls === null && inputs.salesReps === null && inputs.simSalesMonthlyWins === 0)
+      ) {
         explicitZeroChecks.push('営業活動0件');
       } else {
         hasUnknownSelectedChannel = true;
@@ -417,11 +423,18 @@
       inputs.pilotCount === 0 &&
       inputs.purchaseIntentCount === 0 &&
       inputs.preInquiries === 0;
+    const hasSimilarExplicitZero =
+      inputs.simMonthlyNew === 0 ||
+      inputs.simFirstYearNew === 0;
 
-    if (!hasUnknownSelectedChannel && (explicitZeroChecks.length > 0 || (channels.length === 0 && prelaunchAllExplicitZero && exPool.known && exPool.pool === 0))) {
+    if (
+      !hasUnknownSelectedChannel &&
+      (explicitZeroChecks.length > 0 ||
+        (channels.length === 0 && ((prelaunchAllExplicitZero && exPool.known && exPool.pool === 0) || hasSimilarExplicitZero)))
+    ) {
       return {
         status: 'zero_forecast',
-        message: '顧客基盤および選択チャネルの活動量がすべて「0」と入力されているため、新規獲得0件として計算しています。'
+        message: '顧客基盤・販売活動量または類似実績が「0」と入力されているため、新規獲得0件として計算しています。'
       };
     }
 
@@ -451,35 +464,69 @@
 
     // --------------------------------------------------
     // 1. 月間顧客解約率（%/月）の推定
-    // 優先順位: 類似実績 > 単価・属性別公開統計 + サービス特性ヒューリスティック補正
+    // 優先順位: 類似実績 > ChartMogul公開統計（属性・単価・規模・特性補正時は推定値区分）
     // --------------------------------------------------
     let churnProposal;
     if (isNum(inputs.simChurnRate) && inputs.simChurnRate >= 0) {
-      const base = clamp(inputs.simChurnRate * qual.churnFactor, 0.1, 40);
-      churnProposal = {
-        key: 'monthlyChurnRate',
-        label: '月間顧客解約率',
-        unit: '%/月',
-        step: 0.1,
-        min: 0,
-        max: 50,
-        values: {
-          conservative: round2(clamp(Math.max(base * 1.35, base + 0.6), 0.2, 50)),
-          standard: round2(base),
-          aggressive: round2(clamp(base * 0.72, 0.1, 50))
-        },
-        basisType: BASIS_TYPES.SIMILAR,
-        reason: `類似サービスの平均月間解約率（${inputs.simChurnRate}%）を最優先の基準とし、対象サービス特性による補正（×${qual.churnFactor}）とサービス間差異の幅を反映しました。`,
-        benchmarkIds: ['hypothesis_service_traits_modifier'],
-        formula: `標準解約率 = 類似実績 ${inputs.simChurnRate}% × サービス特性補正 ${qual.churnFactor}`,
-        assumptions: '顧客数ベースの月次解約率（売上ベース解約率ではない）。保守は実績より悪化（×1.35）、積極は定着改善（×0.72）を想定。'
-      };
+      if (inputs.simChurnRate === 0) {
+        churnProposal = {
+          key: 'monthlyChurnRate',
+          label: '月間顧客解約率',
+          unit: '%/月',
+          step: 0.1,
+          min: 0,
+          max: 50,
+          values: {
+            conservative: 0.5,
+            standard: 0,
+            aggressive: 0
+          },
+          basisType: BASIS_TYPES.SIMILAR,
+          reason: '類似サービスの平均月間解約率実績（0%）を最優先として標準・積極シナリオへそのまま反映し、保守シナリオのみ将来の解約発生余地として0.5%/月を設定しました。',
+          benchmarkIds: [],
+          formula: '標準・積極 = 類似実績 0% ／ 保守 = 将来解約発生リスク仮定 0.5%/月',
+          assumptions: '類似実績0%が入力されたため0%扱いを維持しています（未入力とは区別）。将来的に解約が発生する可能性を見込む場合は保守側または手動調整をご利用ください。'
+        };
+      } else {
+        const base = clamp(inputs.simChurnRate * qual.churnFactor, 0, 40);
+        const hasTraitMod = Math.abs(qual.churnFactor - 1.0) >= 0.02;
+        churnProposal = {
+          key: 'monthlyChurnRate',
+          label: '月間顧客解約率',
+          unit: '%/月',
+          step: 0.1,
+          min: 0,
+          max: 50,
+          values: {
+            conservative: round2(clamp(Math.max(base * 1.35, base + 0.6), 0.2, 50)),
+            standard: round2(base),
+            aggressive: round2(clamp(base * 0.72, 0.05, 50))
+          },
+          basisType: BASIS_TYPES.SIMILAR,
+          secondaryBasis: hasTraitMod ? BASIS_TYPES.HYPOTHESIS : null,
+          reason: `類似サービスの平均月間解約率実績（${inputs.simChurnRate}%）を最優先の基準とし${hasTraitMod ? `、対象サービス特性による補正（×${qual.churnFactor}）を反映` : ''}しました。`,
+          benchmarkIds: hasTraitMod ? ['hypothesis_service_traits_modifier'] : [],
+          formula: `標準解約率 = 類似実績 ${inputs.simChurnRate}% × サービス特性補正 ${qual.churnFactor}`,
+          assumptions: '顧客数ベースの月次解約率（売上ベース解約率ではない）。保守は実績より悪化（×1.35程度）、積極は定着改善（×0.72）をシナリオ変動幅として仮定。'
+        };
+      }
     } else {
       const bmChurn = BM_LIB.getBaselineMonthlyChurn(inputs.customerType, inputs.monthlyPrice, inputs.customerScale);
-      const std = clamp(bmChurn.standard * qual.churnFactor, 0.2, 35);
-      const cons = clamp(bmChurn.conservative * Math.max(1, qual.churnFactor), std + 0.4, 45);
-      const agg = clamp(bmChurn.aggressive * Math.min(1, qual.churnFactor), 0.15, Math.max(0.15, std - 0.3));
       const hasTraitMod = Math.abs(qual.churnFactor - 1.0) >= 0.02;
+      const usePureStat = !bmChurn.isAdjusted && !hasTraitMod;
+      const std = usePureStat ? bmChurn.standard : clamp(bmChurn.standard * qual.churnFactor, 0.2, 35);
+      const cons = (bmChurn.isRawQuartiles && !hasTraitMod)
+        ? bmChurn.conservative
+        : clamp(bmChurn.conservative * Math.max(1, qual.churnFactor), std + 0.4, 45);
+      const agg = (bmChurn.isRawQuartiles && !hasTraitMod)
+        ? bmChurn.aggressive
+        : clamp(bmChurn.aggressive * Math.min(1, qual.churnFactor), 0.15, Math.max(0.15, std - 0.3));
+
+      const rawStatSummary = `ChartMogul ${bmChurn.rawStat.bandLabel}：中央値 ${bmChurn.rawStat.median}% / 第25百分位 ${bmChurn.rawStat.p25}% / 第75百分位 ${bmChurn.rawStat.p75}%`;
+      const fxNote = bmChurn.hasPrice ? `（${bmChurn.exchangeNote}）` : '（単価未入力）';
+      const spreadNote = (bmChurn.isRawQuartiles && !hasTraitMod)
+        ? '保守的は第75百分位（高解約側）、積極的は第25百分位（低解約側）の公開四分位値をそのまま使用しています。'
+        : '保守的・積極的の数値はChartMogul統計の四分位水準や属性傾向を参考に設定したツール独自のシナリオ変動範囲です。';
 
       churnProposal = {
         key: 'monthlyChurnRate',
@@ -493,14 +540,16 @@
           standard: round2(std),
           aggressive: round2(agg)
         },
-        basisType: hasTraitMod ? BASIS_TYPES.STATISTICS : BASIS_TYPES.STATISTICS,
+        basisType: usePureStat ? BASIS_TYPES.STATISTICS : BASIS_TYPES.STAT_ESTIMATE,
         secondaryBasis: hasTraitMod ? BASIS_TYPES.HYPOTHESIS : null,
-        reason: `${bmChurn.priceTierLabel}のSaaS公開統計（標準基準 ${bmChurn.standard}%/月）をベースに${hasTraitMod ? `、サービス特性（${qual.churnReasons.join('・')}）によるヒューリスティック補正（×${qual.churnFactor}）を加味` : '設定'}しました。`,
+        reason: `${rawStatSummary}${fxNote}を参照。${bmChurn.segmentNote}${hasTraitMod ? `さらにサービス特性（${qual.churnReasons.join('・')}）によるヒューリスティック補正（×${qual.churnFactor}）を反映しています。` : ''}`,
         benchmarkIds: hasTraitMod
           ? [...bmChurn.benchmarkIds, 'hypothesis_service_traits_modifier']
           : bmChurn.benchmarkIds,
-        formula: `標準解約率 = 単価・属性別統計基準 ${bmChurn.standard}% × 特性補正 ${qual.churnFactor}`,
-        assumptions: '前月末の解約可能有効契約数（最低契約期間拘束中を除く）に対する顧客数ベースの月間解約率。特性補正部分は実測裏付けのない暫定仮説。'
+        formula: usePureStat
+          ? `ChartMogul 2026年11月 全2,620社統計（p75 ${cons}% / 中央値 ${std}% / p25 ${agg}%）`
+          : `標準解約率 = 属性・ARPA帯推定基準 ${bmChurn.standard}% × 特性補正 ${qual.churnFactor}`,
+        assumptions: `前月末の解約可能有効契約数（最低契約期間拘束中を除く）に対する顧客数ベースの月間解約率（年間総売上維持率GRRとは区別）。${spreadNote}${hasTraitMod ? '特性補正部分は実測裏付けのない暫定仮説です。' : ''}`
       };
     }
 
@@ -511,16 +560,23 @@
     const trialMonths = inputs.hasFreeTrial === 'yes' ? (trialLagMap[inputs.freeTrialPeriod] ?? 1.0) : 0;
     let decisionLagStd = 0;
     if (inputs.customerType === 'BtoB') {
-      if (inputs.customerScale === 'enterprise') decisionLagStd = 1.5;
-      else if (inputs.customerScale === 'smb') decisionLagStd = 0.5;
-      else decisionLagStd = 0.0;
+      if (inputs.customerScale === 'enterprise') decisionLagStd += 1.5;
+      else if (inputs.customerScale === 'smb') decisionLagStd += 0.5;
     }
     if (inputs.easeOfAdoption === 'hard') decisionLagStd += 0.5;
 
-    const leadStd = round1(clamp(trialMonths + decisionLagStd, 0, 6));
+    // 2026年Conversion Reportは「登録後6か月以内の転換率」であるため、カード事前登録不要・不明時は体験後の遅行転換(+0.5か月)を加味
+    let postTrialFollowupLag = 0;
+    if (inputs.hasFreeTrial === 'yes' && inputs.freeTrialCardRequired !== 'required') {
+      postTrialFollowupLag = 0.5;
+    }
+
+    const totalExtraLag = decisionLagStd + postTrialFollowupLag;
+    const leadStd = round1(clamp(trialMonths + totalExtraLag, 0, 6));
     const leadCons = round1(clamp(leadStd + (inputs.customerType === 'BtoB' ? 1.0 : 0.5), 0.5, 9));
     const leadAgg = round1(clamp(Math.max(trialMonths * 0.5, leadStd - 0.5), 0, 6));
 
+    const hasUserTrialSetting = inputs.hasFreeTrial === 'yes' || inputs.hasFreeTrial === 'no';
     const leadTimeProposal = {
       key: 'leadTimeMonths',
       label: '課金開始までのリードタイム',
@@ -533,11 +589,12 @@
         standard: leadStd,
         aggressive: leadAgg
       },
-      basisType: inputs.hasFreeTrial === 'yes' ? BASIS_TYPES.USER_PLAN : BASIS_TYPES.HYPOTHESIS,
-      reason: `無料体験期間（${trialMonths}か月相当）と顧客規模・導入難易度に伴う検討・導入期間（標準 +${decisionLagStd}か月）から算出しました。`,
-      benchmarkIds: ['fpp3_new_product'],
-      formula: `リードタイム = 無料体験期間(${trialMonths}か月) + 決裁・導入準備期間(${decisionLagStd}か月)`,
-      assumptions: '見込客獲得から初回有料課金（MRR計上）が発生するまでの月数ラグ。小数（0.5か月等）は当月と翌月に按分反映。'
+      basisType: BASIS_TYPES.HYPOTHESIS,
+      secondaryBasis: hasUserTrialSetting ? BASIS_TYPES.USER_PLAN : null,
+      reason: `利用者が指定した無料体験期間（${trialMonths}か月相当）を基礎としつつ、体験後フォローアップ遅行転換（+${postTrialFollowupLag}か月）および決裁・導入準備期間（+${decisionLagStd}か月）の暫定仮説を加味しました。`,
+      benchmarkIds: inputs.hasFreeTrial === 'yes' ? ['chartmogul_conversion_2026', 'fpp3_new_product'] : ['fpp3_new_product'],
+      formula: `標準リードタイム = 無料体験(${trialMonths}か月) + 体験後転換遅行(${postTrialFollowupLag}か月) + 決裁準備(${decisionLagStd}か月)`,
+      assumptions: '見込客獲得から初回有料課金（MRR計上）までの月数ラグ（小数0.5か月等は当月と翌月に按分）。2026年Conversion Reportの転換率は6か月以内の累計転換であるため、カード事前登録必須以外は+0.5か月の遅行を加味（無料体験期間のみ利用者計画値、遅延幅・シナリオ幅は暫定仮説）。'
     };
 
     // --------------------------------------------------
@@ -570,7 +627,7 @@
         ? `販売前のテスト導入（${pilots}件）・購入意向（${intents}件）・事前問合せ（${preInq}件）に対し、表明意向と実契約の乖離を考慮した段階別転換率を適用しました。`
         : '事前問い合わせ・購入意向・テスト導入が未入力（または0件）のため0件としています。',
       benchmarkIds: ['fpp3_new_product', 'hypothesis_prelaunch_pipeline'],
-      formula: `テスト導入×50% + 購入意向×35% + 事前問合せ×15%（標準シナリオ）`,
+      formula: 'テスト導入×50% + 購入意向×35% + 事前問合せ×15%（標準シナリオ）',
       assumptions: '販売開始後1〜4か月目（リードタイム考慮後）に初動集中型で順次有料契約化する想定。事前3項目および既存顧客追加販売の対象母数に同一顧客を重複入力しない前提。'
     };
 
@@ -582,21 +639,38 @@
     let exRateCons = 8.0 * Math.min(1, qual.convFactor);
     let exRateAgg = 25.0 * Math.max(1, qual.convFactor);
     let exBasis = BASIS_TYPES.HYPOTHESIS;
+    let exSecondaryBasis = null;
     let exReason = '';
 
-    if (isNum(inputs.simExistingSalesRate) && inputs.simExistingSalesRate > 0) {
-      exRateStd = clamp(inputs.simExistingSalesRate * qual.convFactor, 0.5, 95);
-      exRateCons = clamp(exRateStd * 0.6, 0.2, 95);
-      exRateAgg = clamp(exRateStd * 1.35, 0.8, 100);
+    if (isNum(inputs.simExistingSalesRate) && inputs.simExistingSalesRate >= 0) {
       exBasis = BASIS_TYPES.SIMILAR;
-      exReason = `類似サービスの既存顧客導入実績率（${inputs.simExistingSalesRate}%）を優先参照し、特性補正（×${qual.convFactor}）を反映しました。`;
-    } else if (isNum(inputs.simExistingSalesCount) && inputs.simExistingSalesCount > 0 && isNum(inputs.simTargetCustomers) && inputs.simTargetCustomers > 0) {
-      const impliedRate = (inputs.simExistingSalesCount / inputs.simTargetCustomers) * 100;
-      exRateStd = clamp(impliedRate * qual.convFactor, 0.5, 95);
-      exRateCons = clamp(exRateStd * 0.6, 0.2, 95);
-      exRateAgg = clamp(exRateStd * 1.35, 0.8, 100);
+      if (inputs.simExistingSalesRate === 0) {
+        exRateCons = 0;
+        exRateStd = 0;
+        exRateAgg = 2.0;
+        exReason = '類似サービスの既存顧客導入率実績（0%）を優先適用しました（標準・保守0%、積極のみ改善余地2.0%を暫定設定）。';
+      } else {
+        exRateStd = clamp(inputs.simExistingSalesRate * qual.convFactor, 0.1, 95);
+        exRateCons = clamp(exRateStd * 0.6, 0.1, 95);
+        exRateAgg = clamp(exRateStd * 1.35, 0.2, 100);
+        exSecondaryBasis = Math.abs(qual.convFactor - 1.0) >= 0.02 ? BASIS_TYPES.HYPOTHESIS : null;
+        exReason = `類似サービスの既存顧客導入実績率（${inputs.simExistingSalesRate}%）を優先参照し、特性補正（×${qual.convFactor}）を反映しました。`;
+      }
+    } else if (isNum(inputs.simExistingSalesCount) && inputs.simExistingSalesCount >= 0 && isNum(inputs.simTargetCustomers) && inputs.simTargetCustomers > 0) {
       exBasis = BASIS_TYPES.SIMILAR;
-      exReason = `類似サービスの販売実績（${inputs.simExistingSalesCount}件÷対象${inputs.simTargetCustomers}件＝${round1(impliedRate)}%）を基準に設定しました。`;
+      if (inputs.simExistingSalesCount === 0) {
+        exRateCons = 0;
+        exRateStd = 0;
+        exRateAgg = 2.0;
+        exReason = `類似サービスの販売実績（0件÷対象${inputs.simTargetCustomers}件＝0%）を優先適用しました（標準・保守0%、積極のみ2.0%を暫定設定）。`;
+      } else {
+        const impliedRate = (inputs.simExistingSalesCount / inputs.simTargetCustomers) * 100;
+        exRateStd = clamp(impliedRate * qual.convFactor, 0.1, 95);
+        exRateCons = clamp(exRateStd * 0.6, 0.1, 95);
+        exRateAgg = clamp(exRateStd * 1.35, 0.2, 100);
+        exSecondaryBasis = Math.abs(qual.convFactor - 1.0) >= 0.02 ? BASIS_TYPES.HYPOTHESIS : null;
+        exReason = `類似サービスの販売実績（${inputs.simExistingSalesCount}件÷対象${inputs.simTargetCustomers}件＝${round1(impliedRate)}%）を基準に設定しました。`;
+      }
     } else if (!channels.includes('existing_upsell')) {
       exRateStd = 0;
       exRateCons = 0;
@@ -623,8 +697,9 @@
         aggressive: existingActive || exBasis === BASIS_TYPES.SIMILAR ? round1(clamp(exRateAgg, 0, 100)) : 0
       },
       basisType: exBasis,
+      secondaryBasis: exSecondaryBasis,
       reason: exReason,
-      benchmarkIds: ['hypothesis_existing_cross_sell'],
+      benchmarkIds: exBasis === BASIS_TYPES.SIMILAR ? [] : ['hypothesis_existing_cross_sell'],
       formula: `既存顧客累計獲得目標 = 適合既存顧客数(${exPoolInfo.pool ?? '未入力'}件) × 累計導入率（上限は適合顧客数）`,
       assumptions: 'リリース直後の案内で初動3〜9か月に契約が集中し、未導入の残存顧客減少に伴い毎月減衰（既存顧客総数を絶対に超過しない構造）。'
     };
@@ -641,16 +716,25 @@
     let closeCons = clamp(12.0 * Math.min(1, qual.convFactor), 1.0, 55);
     let closeAgg = clamp(28.0 * Math.max(1, qual.convFactor), 4.0, 80);
     let salesBasis = directSelected ? BASIS_TYPES.HYPOTHESIS : BASIS_TYPES.USER_PLAN;
+    let salesSecondaryBasis = null;
     let salesCloseReason = directSelected
       ? `有効商談から契約に至る成約率の暫定仮説（基準20%×環境特性補正${qual.convFactor}）です。`
       : '「電話・訪問営業」チャネル未選択のため計算対象外です。';
 
-    if (isNum(inputs.simSalesCloseRate) && inputs.simSalesCloseRate > 0) {
-      closeStd = clamp(inputs.simSalesCloseRate * qual.convFactor, 1.0, 85);
-      closeCons = clamp(closeStd * 0.65, 0.5, 75);
-      closeAgg = clamp(closeStd * 1.3, 2.0, 90);
+    if (isNum(inputs.simSalesCloseRate) && inputs.simSalesCloseRate >= 0) {
       salesBasis = BASIS_TYPES.SIMILAR;
-      salesCloseReason = `類似サービスの営業成約率実績（${inputs.simSalesCloseRate}%）を優先適用しました。`;
+      if (inputs.simSalesCloseRate === 0) {
+        closeCons = 0;
+        closeStd = 0;
+        closeAgg = 3.0;
+        salesCloseReason = '類似サービスの営業成約率実績（0%）を優先適用しました（標準・保守0%、積極のみ改善余地3.0%を暫定設定）。';
+      } else {
+        closeStd = clamp(inputs.simSalesCloseRate * qual.convFactor, 0.5, 85);
+        closeCons = clamp(closeStd * 0.65, 0.2, 75);
+        closeAgg = clamp(closeStd * 1.3, 1.0, 90);
+        salesSecondaryBasis = Math.abs(qual.convFactor - 1.0) >= 0.02 ? BASIS_TYPES.HYPOTHESIS : null;
+        salesCloseReason = `類似サービスの営業成約率実績（${inputs.simSalesCloseRate}%）を優先適用しました。`;
+      }
     }
 
     const directMeetingProposal = {
@@ -670,7 +754,7 @@
         ? `月間営業アプローチ件数から有効商談に至る割合の暫定仮説（基準8%×環境特性補正${qual.convFactor}）です。`
         : '「電話・訪問営業」チャネル未選択のため計算対象外です。',
       benchmarkIds: ['hypothesis_direct_sales_funnel'],
-      formula: `月間商談数 = 月間営業件数 × 商談化率（分母：営業アプローチ件数）`,
+      formula: '月間商談数 = 月間営業件数 × 商談化率（分母：営業アプローチ件数）',
       assumptions: '営業件数が未入力で担当者数のみ入力されている場合は、1人あたり月40件のアプローチを暫定仮定。'
     };
 
@@ -687,27 +771,50 @@
         aggressive: round1(closeAgg)
       },
       basisType: salesBasis,
+      secondaryBasis: salesSecondaryBasis,
       reason: salesCloseReason,
-      benchmarkIds: ['hypothesis_direct_sales_funnel'],
-      formula: `直接営業月間獲得数 = 月間商談数 × 商談契約率（分母：有効商談数）`,
+      benchmarkIds: salesBasis === BASIS_TYPES.SIMILAR ? [] : ['hypothesis_direct_sales_funnel'],
+      formula: '直接営業月間獲得数 = 月間商談数 × 商談契約率（分母：有効商談数）',
       assumptions: 'アプローチ全体に対する通し契約率ではなく「商談化した案件」を分母とする第2段階転換率。'
     };
 
     // --------------------------------------------------
     // 6. 無料体験→有料転換率（%）
     // --------------------------------------------------
-    let trialConvStd = clamp(15.0 * qual.convFactor, 2.0, 65);
-    let trialConvCons = clamp(10.0 * Math.min(1, qual.convFactor), 1.0, 50);
-    let trialConvAgg = clamp(24.0 * Math.max(1, qual.convFactor), 4.0, 75);
-    let trialBasis = BASIS_TYPES.STATISTICS;
-    let trialReason = `OpenView Product Benchmarksの無料体験→有料転換率（中央値14%〜17%、上位25%超）を基準に特性補正（×${qual.convFactor}）を反映しました。`;
+    const bmTrial = BM_LIB.getBaselineTrialConversion(inputs.hasFreeTrial, inputs.freeTrialCardRequired, inputs.customerType);
+    const visitorRates = BM_LIB.getVisitorToTrialRates(inputs.freeTrialCardRequired);
+    const hasTrialTraitMod = Math.abs(qual.convFactor - 1.0) >= 0.02;
 
-    if (isNum(inputs.simTrialConvRate) && inputs.simTrialConvRate > 0) {
-      trialConvStd = clamp(inputs.simTrialConvRate * qual.convFactor, 1.0, 85);
-      trialConvCons = clamp(trialConvStd * 0.68, 0.5, 75);
-      trialConvAgg = clamp(trialConvStd * 1.32, 2.0, 90);
+    let trialConvStd = clamp(bmTrial.standard * qual.convFactor, 0.5, 80);
+    let trialConvCons = clamp(bmTrial.conservative * Math.min(1, qual.convFactor), 0.3, 70);
+    let trialConvAgg = clamp(bmTrial.aggressive * Math.max(1, qual.convFactor), 1.0, 85);
+    let trialBasis = BASIS_TYPES.STAT_ESTIMATE;
+    let trialSecondaryBasis = hasTrialTraitMod ? BASIS_TYPES.HYPOTHESIS : null;
+    let trialBenchmarkIds = hasTrialTraitMod
+      ? ['chartmogul_conversion_2026', 'hypothesis_service_traits_modifier']
+      : ['chartmogul_conversion_2026'];
+    let trialReason = `ChartMogul & ProductLed「The SaaS Conversion Report (2026)」（200製品・登録後6か月以内の有料転換率）の${bmTrial.tierLabel}を基準とし${hasTrialTraitMod ? `、定性特性補正（×${qual.convFactor}）を加味し` : ''}ました。`;
+    let trialFormula = `標準有料転換率 = 調査基準値 ${bmTrial.standard}% × 特性補正 ${qual.convFactor}`;
+
+    if (isNum(inputs.simTrialConvRate) && inputs.simTrialConvRate >= 0) {
       trialBasis = BASIS_TYPES.SIMILAR;
-      trialReason = `類似サービスの無料体験→有料転換率実績（${inputs.simTrialConvRate}%）を外部統計より優先して適用しました。`;
+      if (inputs.simTrialConvRate === 0) {
+        trialConvCons = 0;
+        trialConvStd = 0;
+        trialConvAgg = 2.0;
+        trialSecondaryBasis = null;
+        trialBenchmarkIds = [];
+        trialReason = '類似サービスの無料体験→有料転換率実績（0%）を外部統計より優先して適用しました（標準・保守0%、積極のみ改善余地2.0%を暫定設定）。';
+        trialFormula = '標準・保守 = 類似実績 0% ／ 積極 = 改善余地仮定 2.0%';
+      } else {
+        trialConvStd = clamp(inputs.simTrialConvRate * qual.convFactor, 0.5, 85);
+        trialConvCons = clamp(trialConvStd * 0.68, 0.2, 75);
+        trialConvAgg = clamp(trialConvStd * 1.32, 1.0, 90);
+        trialSecondaryBasis = hasTrialTraitMod ? BASIS_TYPES.HYPOTHESIS : null;
+        trialBenchmarkIds = hasTrialTraitMod ? ['hypothesis_service_traits_modifier'] : [];
+        trialReason = `類似サービスの無料体験→有料転換率実績（${inputs.simTrialConvRate}%）を外部統計より優先して適用しました。`;
+        trialFormula = `標準有料転換率 = 類似実績 ${inputs.simTrialConvRate}% × 特性補正 ${qual.convFactor}`;
+      }
     }
 
     const trialConversionProposal = {
@@ -723,10 +830,11 @@
         aggressive: round1(trialConvAgg)
       },
       basisType: trialBasis,
+      secondaryBasis: trialSecondaryBasis,
       reason: trialReason,
-      benchmarkIds: ['openview_plg_trial', 'hypothesis_service_traits_modifier'],
-      formula: `体験経由契約数 = 月間無料体験登録数 × 有料転換率（分母：無料体験登録者数）`,
-      assumptions: 'Webサイト訪問数全体ではなく、無料体験に登録した見込客を分母とする転換率。Web訪問数のみ入力時は「訪問→体験登録率（標準3.5%：OpenView中央値）」を前段に適用。'
+      benchmarkIds: trialBenchmarkIds,
+      formula: trialFormula,
+      assumptions: `分母は無料体験登録者数（2026年調査における「登録後6か月以内の有料転換率」）。積極は上位25%水準、保守は50%水準を下回るシナリオ範囲を参考設定。Web訪問数のみ入力時は前段に「訪問→体験登録率（基準 ${visitorRates.label}）」を適用し、リードタイムと整合させて計上。`
     };
 
     // --------------------------------------------------
@@ -751,7 +859,7 @@
       basisType: BASIS_TYPES.HYPOTHESIS,
       reason: `資料請求・問い合わせ・展示会名刺・広告獲得リードから契約に至る転換率の暫定仮説（基準20%×環境特性補正${qual.convFactor}）です。`,
       benchmarkIds: ['hypothesis_inbound_channels'],
-      formula: `リード経由契約数 = 月間獲得リード・問合せ数 × 問い合わせ契約率（分母：顕在問合せ・リード数）`,
+      formula: 'リード経由契約数 = 月間獲得リード・問合せ数 × 問い合わせ契約率（分母：顕在問合せ・リード数）',
       assumptions: 'SEO/Webでは「無料体験登録数＞問い合わせ数＞Web訪問数」の優先順で最も直接的な入力指標1つを使用し重複計上を防止。'
     };
 
@@ -780,7 +888,7 @@
         ? '「顧客紹介・口コミ」選択に伴い、前月末有効契約数に対する控えめな月次紹介成約率（標準0.35%/月：年間約4%相当）を暫定仮説として設定しました。'
         : '「顧客紹介・口コミ」チャネル未選択のため、根拠のない口コミ効果は0%としています。',
       benchmarkIds: ['hypothesis_inbound_channels'],
-      formula: `当月紹介獲得数 = 前月末有効契約数 × 月間紹介発生率 × 市場未飽和係数`,
+      formula: '当月紹介獲得数 = 前月末有効契約数 × 月間紹介発生率 × 市場未飽和係数',
       assumptions: '過大なバイラル成長を避けるため年数%相当に抑制。市場飽和に近づくにつれ自然減衰。'
     };
 
@@ -811,11 +919,11 @@
         standard: trendStd,
         aggressive: trendAgg
       },
-      basisType: inputs.activityTrend !== 'unknown' ? BASIS_TYPES.USER_PLAN : BASIS_TYPES.HYPOTHESIS,
-      reason: `営業・マーケ活動方針（${labelActivityTrend(inputs.activityTrend)}）および市場成長傾向（${labelMarketGrowth(inputs.marketGrowth)}）から設定しました。`,
-      benchmarkIds: ['fpp3_new_product'],
-      formula: `tか月目の活動推移係数 = max(0.2, 1 + (年間推移率/100) × (t/12)) ※指数爆発させない線形・飽和減衰モデル`,
-      assumptions: '毎月の複利指数成長ではなく、年間あたりの緩やかな体制拡大・縮小と市場飽和上限を組み合わせて適用。'
+      basisType: BASIS_TYPES.HYPOTHESIS,
+      reason: `利用者が選択した活動方針（${labelActivityTrend(inputs.activityTrend)}）および市場成長傾向（${labelMarketGrowth(inputs.marketGrowth)}）に対し、ツール内の年間推移率仮説（拡大+18%・維持0%・縮小-20%、市場成長+6%・縮小-10%）を割り当てた暫定仮説です。`,
+      benchmarkIds: ['hypothesis_inbound_channels', 'fpp3_new_product'],
+      formula: 'tか月目の活動推移係数 = max(0.2, 1 + (年間推移率/100) × (t/12)) ※指数爆発させない線形・飽和減衰モデル',
+      assumptions: '利用者は定性方針のみ選択しており数値（+18%/年等）の統計的裏付けや計画入力値ではないため暫定仮説として分類。毎月の複利指数成長ではなく、年次の緩やかな体制変化と市場飽和上限を組み合わせて適用。'
     };
 
     const proposals = {
@@ -895,7 +1003,7 @@
     let directCallsUsed = 0;
     let directSourceNote = '未選択';
     if (channels.includes('direct_sales')) {
-      if (isNum(inputs.simSalesMonthlyWins) && inputs.simSalesMonthlyWins > 0 && !isNum(inputs.monthlySalesCalls) && !isNum(inputs.salesReps)) {
+      if (isNum(inputs.simSalesMonthlyWins) && inputs.simSalesMonthlyWins >= 0 && !isNum(inputs.monthlySalesCalls) && !isNum(inputs.salesReps)) {
         const mult = scenarioKey === 'conservative' ? 0.7 : scenarioKey === 'aggressive' ? 1.3 : 1.0;
         directMonthly = inputs.simSalesMonthlyWins * mult;
         directSourceNote = `類似サービスの営業月間獲得実績（${inputs.simSalesMonthlyWins}件/月）`;
@@ -923,9 +1031,9 @@
         seoMonthly = inputs.monthlyWebInquiries * (scParams.inquiryConversionRate / 100);
         seoSourceNote = `月間Web問合せ ${inputs.monthlyWebInquiries}件 × 問合せ契約率 ${scParams.inquiryConversionRate}%`;
       } else if (isNum(inputs.monthlyWebVisits)) {
-        // OpenView: Web訪問→無料体験登録 中央値3.5% (または無料体験なし時は問合せ率1.2%)
+        const vRates = BM_LIB.getVisitorToTrialRates(inputs.freeTrialCardRequired);
         const visitToLeadRate = inputs.hasFreeTrial === 'yes'
-          ? (scenarioKey === 'conservative' ? 0.022 : scenarioKey === 'aggressive' ? 0.048 : 0.035)
+          ? (vRates[scenarioKey] ?? vRates.standard)
           : (scenarioKey === 'conservative' ? 0.008 : scenarioKey === 'aggressive' ? 0.018 : 0.012);
         const convRate = inputs.hasFreeTrial === 'yes'
           ? (scParams.trialConversionRate / 100)
@@ -985,10 +1093,10 @@
     let similarFallbackMonthly = 0;
     const rawChannelSum = directMonthly + seoMonthly + adsMonthly + seminarMonthly + partnerMonthly + emailMonthly;
     if (rawChannelSum === 0) {
-      if (isNum(inputs.simMonthlyNew) && inputs.simMonthlyNew > 0) {
+      if (isNum(inputs.simMonthlyNew) && inputs.simMonthlyNew >= 0) {
         const mult = scenarioKey === 'conservative' ? 0.7 : scenarioKey === 'aggressive' ? 1.3 : 1.0;
         similarFallbackMonthly = inputs.simMonthlyNew * mult;
-      } else if (isNum(inputs.simFirstYearNew) && inputs.simFirstYearNew > 0) {
+      } else if (isNum(inputs.simFirstYearNew) && inputs.simFirstYearNew >= 0) {
         const mult = scenarioKey === 'conservative' ? 0.7 : scenarioKey === 'aggressive' ? 1.3 : 1.0;
         similarFallbackMonthly = (inputs.simFirstYearNew / 12) * mult;
       } else if (sufficiencyStatus === 'provisional_adopted') {

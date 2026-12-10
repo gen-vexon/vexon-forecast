@@ -38,7 +38,8 @@
     ui: {
       chartMetric: 'mrr',
       annualTab: 'all',
-      monthlyTab: 'standard'
+      monthlyTab: 'standard',
+      conditionsOpen: false
     },
     lastResult: null
   };
@@ -93,6 +94,168 @@
   function round2(v) {
     return Math.round(v * 100) / 100;
   }
+
+  // ---------------------------------------------------------
+  // 共通数値パーサ・フォーマッタ（カンマ区切り・全角半角・入力制御）
+  // ---------------------------------------------------------
+  function normalizeNumericRaw(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/[．｡]/g, '.')
+      .replace(/[，、]/g, ',')
+      .replace(/[－ー−―]/g, '-')
+      .replace(/[,\s\u3000]/g, '');
+  }
+
+  function parseNumericString(rawStr, spec) {
+    const opts = spec || {};
+    const decimals = Number.isInteger(opts.decimals) ? opts.decimals : 0;
+    const allowNegative = !!opts.allowNegative;
+    const required = !!opts.required;
+    const norm = normalizeNumericRaw(rawStr);
+
+    if (norm === '') {
+      return { kind: 'empty', value: required ? 0 : null };
+    }
+
+    if ((allowNegative && norm === '-') || (decimals > 0 && (norm === '.' || (allowNegative && norm === '-.')))) {
+      return { kind: 'intermediate' };
+    }
+
+    // 小数入力途中（例: "12."）
+    if (decimals > 0 && /^-?\d+\.$/.test(norm)) {
+      if (!allowNegative && norm.startsWith('-')) return { kind: 'invalid' };
+      let partial = Number(norm.slice(0, -1));
+      if (!Number.isFinite(partial)) return { kind: 'invalid' };
+      if (isNum(opts.min) && partial < opts.min) partial = opts.min;
+      if (isNum(opts.max) && partial > opts.max) partial = opts.max;
+      return { kind: 'valid', value: partial, keepRawWhileFocused: true };
+    }
+
+    const pattern = allowNegative
+      ? (decimals > 0 ? /^-?\d+(\.\d+)?$/ : /^-?\d+$/)
+      : (decimals > 0 ? /^\d+(\.\d+)?$/ : /^\d+$/);
+
+    if (!pattern.test(norm)) {
+      return { kind: 'invalid' };
+    }
+
+    let num = Number(norm);
+    if (!Number.isFinite(num)) return { kind: 'invalid' };
+
+    if (decimals === 0) {
+      num = Math.round(num);
+    } else {
+      const factor = Math.pow(10, decimals);
+      num = Math.round(num * factor) / factor;
+    }
+
+    if (isNum(opts.min) && num < opts.min) num = opts.min;
+    if (isNum(opts.max) && num > opts.max) num = opts.max;
+
+    return { kind: 'valid', value: num };
+  }
+
+  function formatNumericForBlur(val, spec) {
+    if (!isNum(val)) return '';
+    const decimals = spec && Number.isInteger(spec.decimals) ? spec.decimals : 0;
+    return val.toLocaleString('ja-JP', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: decimals
+    });
+  }
+
+  function formatNumericForFocus(val) {
+    if (!isNum(val)) return '';
+    return String(val);
+  }
+
+  function readNumericSpec(el, overrides) {
+    const o = overrides || {};
+    const minAttr = el.getAttribute('data-min') ?? el.getAttribute('min');
+    const maxAttr = el.getAttribute('data-max') ?? el.getAttribute('max');
+    const decAttr = el.getAttribute('data-decimals');
+    const negAttr = el.getAttribute('data-allow-negative');
+    const modeAttr = el.getAttribute('data-num');
+
+    const min = isNum(o.min) ? o.min : (minAttr !== null && minAttr !== '' && Number.isFinite(Number(minAttr)) ? Number(minAttr) : undefined);
+    const max = isNum(o.max) ? o.max : (maxAttr !== null && maxAttr !== '' && Number.isFinite(Number(maxAttr)) ? Number(maxAttr) : undefined);
+    const decimals = Number.isInteger(o.decimals)
+      ? o.decimals
+      : (decAttr !== null && decAttr !== '' && Number.isFinite(Number(decAttr)) ? Math.max(0, Number(decAttr)) : 0);
+    const allowNegative = typeof o.allowNegative === 'boolean'
+      ? o.allowNegative
+      : (negAttr === 'true' || (isNum(min) && min < 0));
+    const required = typeof o.required === 'boolean' ? o.required : (modeAttr === 'required');
+
+    return { min, max, decimals, allowNegative, required };
+  }
+
+  function bindManagedNumericInput(el, spec, callbacks) {
+    if (!el || el.dataset.numManaged === '1') return;
+    el.dataset.numManaged = '1';
+
+    const wrap = el.closest('.num-input-group');
+    const clearErr = () => { if (wrap) wrap.classList.remove('has-input-error'); };
+    const setErr = (flag) => { if (wrap) wrap.classList.toggle('has-input-error', flag); };
+
+    el.addEventListener('focus', () => {
+      clearErr();
+      const cur = callbacks.getValue();
+      if (isNum(cur) && el.value.includes(',')) {
+        const prev = el.value;
+        let caret = typeof el.selectionStart === 'number' ? el.selectionStart : prev.length;
+        let rawPos = 0;
+        for (let i = 0; i < Math.min(caret, prev.length); i++) {
+          if (prev[i] !== ',') rawPos++;
+        }
+        const plain = formatNumericForFocus(cur);
+        el.value = plain;
+        if (typeof el.setSelectionRange === 'function') {
+          const clampedPos = Math.min(rawPos, plain.length);
+          el.setSelectionRange(clampedPos, clampedPos);
+        }
+      }
+    });
+
+    el.addEventListener('input', () => {
+      const parsed = parseNumericString(el.value, spec);
+      if (parsed.kind === 'empty') {
+        setErr(false);
+        callbacks.onEmpty('input');
+      } else if (parsed.kind === 'valid') {
+        setErr(false);
+        callbacks.setValue(parsed.value, 'input');
+      } else if (parsed.kind === 'intermediate') {
+        setErr(false);
+      } else {
+        setErr(true);
+      }
+    });
+
+    el.addEventListener('blur', () => {
+      setErr(false);
+      const parsed = parseNumericString(el.value, spec);
+      if (parsed.kind === 'empty') {
+        callbacks.onEmpty('blur');
+        el.value = formatNumericForBlur(callbacks.getValue(), spec);
+      } else if (parsed.kind === 'valid') {
+        callbacks.setValue(parsed.value, 'blur');
+        el.value = formatNumericForBlur(callbacks.getValue(), spec);
+      } else {
+        // 不正入力や未完了文字列は0へ強制変換せず、直前の有効値を復元する
+        el.value = formatNumericForBlur(callbacks.getValue(), spec);
+      }
+    });
+  }
+
+  window.VexonNumeric = {
+    normalizeNumericRaw,
+    parseNumericString,
+    formatNumericForBlur,
+    formatNumericForFocus
+  };
 
   function badgeHtml(basisType) {
     if (!basisType) return '';
@@ -307,10 +470,12 @@
         } else if (opts.length > 0) {
           el.value = opts[0].value;
         }
-      } else if (el.getAttribute('data-num') === 'optional') {
-        el.value = isNum(val) ? String(val) : '';
-      } else if (el.getAttribute('data-num') === 'required') {
-        el.value = isNum(val) ? String(val) : '0';
+      } else if (el.getAttribute('data-num') === 'optional' || el.getAttribute('data-num') === 'required') {
+        if (document.activeElement !== el) {
+          const spec = readNumericSpec(el);
+          const effectiveVal = el.getAttribute('data-num') === 'required' && !isNum(val) ? 0 : val;
+          el.value = formatNumericForBlur(effectiveVal, spec);
+        }
       } else {
         el.value = val ?? '';
       }
@@ -334,17 +499,29 @@
   function syncFreeTrialSelectState() {
     const hasTrial = state.inputs.hasFreeTrial;
     const periodEl = $('inp-freeTrialPeriod');
-    if (!periodEl) return;
-    if (hasTrial === 'no') {
-      periodEl.value = 'none';
-      periodEl.disabled = true;
-      state.inputs.freeTrialPeriod = 'none';
-    } else {
-      periodEl.disabled = false;
-      if (hasTrial === 'yes' && state.inputs.freeTrialPeriod === 'none') {
-        state.inputs.freeTrialPeriod = '1m';
-        periodEl.value = '1m';
+    const cardWrap = $('wrap-freeTrialCardRequired');
+    const cardEl = $('inp-freeTrialCardRequired');
+
+    if (periodEl) {
+      if (hasTrial === 'no') {
+        periodEl.value = 'none';
+        periodEl.disabled = true;
+        state.inputs.freeTrialPeriod = 'none';
+      } else {
+        periodEl.disabled = false;
+        if (hasTrial === 'yes' && state.inputs.freeTrialPeriod === 'none') {
+          state.inputs.freeTrialPeriod = '1m';
+          periodEl.value = '1m';
+        }
       }
+    }
+
+    if (cardWrap) {
+      cardWrap.hidden = hasTrial !== 'yes';
+    }
+    if (cardEl) {
+      cardEl.disabled = hasTrial !== 'yes';
+      cardEl.value = state.inputs.freeTrialCardRequired || 'unknown';
     }
   }
 
@@ -377,17 +554,27 @@
           <div class="field-grid">
             <label class="field" id="wrap-monthlySalesCalls">
               <span class="field-label">
-                <span>月間営業可能件数（件/月）</span>
+                <span>月間営業可能件数</span>
                 <span class="field-priority-tag" id="tag-monthlySalesCalls"></span>
               </span>
-              <input type="number" data-cond-field="monthlySalesCalls" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.monthlySalesCalls) ? state.inputs.monthlySalesCalls : ''}">
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="monthlySalesCalls" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.monthlySalesCalls, { decimals: 0 })}">
+                <span class="num-unit">件/月</span>
+              </div>
             </label>
             <label class="field" id="wrap-salesReps">
               <span class="field-label">
-                <span>営業担当者数（名）</span>
+                <span>営業担当者数</span>
                 <span class="field-superseded-tag" id="tag-salesReps"></span>
               </span>
-              <input type="number" data-cond-field="salesReps" min="0" step="0.5" placeholder="未入力" value="${isNum(state.inputs.salesReps) ? state.inputs.salesReps : ''}">
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                  data-cond-field="salesReps" data-min="0" data-decimals="1" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.salesReps, { decimals: 1 })}">
+                <span class="num-unit">名</span>
+              </div>
             </label>
           </div>
         </div>
@@ -401,24 +588,39 @@
           <div class="field-grid">
             <label class="field" id="wrap-monthlyFreeTrials">
               <span class="field-label">
-                <span>月間無料体験登録数（件/月）</span>
+                <span>月間無料体験登録数</span>
                 <span class="field-priority-tag" id="tag-monthlyFreeTrials"></span>
               </span>
-              <input type="number" data-cond-field="monthlyFreeTrials" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.monthlyFreeTrials) ? state.inputs.monthlyFreeTrials : ''}">
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="monthlyFreeTrials" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.monthlyFreeTrials, { decimals: 0 })}">
+                <span class="num-unit">件/月</span>
+              </div>
             </label>
             <label class="field" id="wrap-monthlyWebInquiries">
               <span class="field-label">
-                <span>月間Web問い合わせ数（件/月）</span>
+                <span>月間Web問い合わせ数</span>
                 <span class="field-priority-tag" id="tag-monthlyWebInquiries"></span>
               </span>
-              <input type="number" data-cond-field="monthlyWebInquiries" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.monthlyWebInquiries) ? state.inputs.monthlyWebInquiries : ''}">
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="monthlyWebInquiries" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.monthlyWebInquiries, { decimals: 0 })}">
+                <span class="num-unit">件/月</span>
+              </div>
             </label>
             <label class="field" id="wrap-monthlyWebVisits">
               <span class="field-label">
-                <span>月間Webサイト訪問数（UU/月）</span>
+                <span>月間Webサイト訪問数</span>
                 <span class="field-priority-tag" id="tag-monthlyWebVisits"></span>
               </span>
-              <input type="number" data-cond-field="monthlyWebVisits" min="0" step="10" placeholder="未入力" value="${isNum(state.inputs.monthlyWebVisits) ? state.inputs.monthlyWebVisits : ''}">
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="monthlyWebVisits" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.monthlyWebVisits, { decimals: 0 })}">
+                <span class="num-unit">UU/月</span>
+              </div>
             </label>
           </div>
         </div>
@@ -431,8 +633,13 @@
           <h4>Web広告 <span class="field-hint" id="ad-link-badge"></span></h4>
           <div class="field-grid">
             <label class="field">
-              <span class="field-label">月間広告予算（円/月）</span>
-              <input type="number" data-cond-field="monthlyAdBudget" min="0" step="10000" placeholder="未入力" value="${isNum(state.inputs.monthlyAdBudget) ? state.inputs.monthlyAdBudget : ''}">
+              <span class="field-label">月間広告予算</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="monthlyAdBudget" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.monthlyAdBudget, { decimals: 0 })}">
+                <span class="num-unit">円/月</span>
+              </div>
             </label>
           </div>
         </div>
@@ -446,7 +653,12 @@
           <div class="field-grid">
             <label class="field">
               <span class="field-label">メール配信可能件数</span>
-              <input type="number" data-cond-field="emailListCount" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.emailListCount) ? state.inputs.emailListCount : ''}">
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="emailListCount" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.emailListCount, { decimals: 0 })}">
+                <span class="num-unit">件</span>
+              </div>
             </label>
           </div>
         </div>
@@ -459,12 +671,22 @@
           <h4>セミナー・展示会</h4>
           <div class="field-grid">
             <label class="field">
-              <span class="field-label">年間開催・出展回数（回/年）</span>
-              <input type="number" data-cond-field="annualSeminars" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.annualSeminars) ? state.inputs.annualSeminars : ''}">
+              <span class="field-label">年間開催・出展回数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="annualSeminars" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.annualSeminars, { decimals: 0 })}">
+                <span class="num-unit">回/年</span>
+              </div>
             </label>
             <label class="field">
-              <span class="field-label">1回あたり見込リード数（件/回）</span>
-              <input type="number" data-cond-field="seminarLeadsPerEvent" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.seminarLeadsPerEvent) ? state.inputs.seminarLeadsPerEvent : ''}">
+              <span class="field-label">1回あたり見込リード数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="seminarLeadsPerEvent" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.seminarLeadsPerEvent, { decimals: 0 })}">
+                <span class="num-unit">件/回</span>
+              </div>
             </label>
           </div>
         </div>
@@ -477,8 +699,13 @@
           <h4>販売代理店</h4>
           <div class="field-grid">
             <label class="field">
-              <span class="field-label">稼働予定の販売代理店数（社）</span>
-              <input type="number" data-cond-field="partnerCount" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.partnerCount) ? state.inputs.partnerCount : ''}">
+              <span class="field-label">稼働予定の販売代理店数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-cond-field="partnerCount" data-min="0" data-decimals="0" placeholder="未入力"
+                  value="${formatNumericForBlur(state.inputs.partnerCount, { decimals: 0 })}">
+                <span class="num-unit">社</span>
+              </div>
             </label>
           </div>
         </div>
@@ -497,13 +724,20 @@
     container.innerHTML = blocks.join('');
 
     container.querySelectorAll('[data-cond-field]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const key = inp.getAttribute('data-cond-field');
-        const raw = inp.value.trim();
-        state.inputs[key] = raw === '' ? null : Math.max(0, Number(raw) || 0);
-        // 入力中のフォーカスを奪わないため、条件付きサブパネル全体のDOM再生成はせず状態更新のみ実行
-        updateDynamicFieldStates();
-        recalculateAndRender({ preserveCondInputs: false });
+      const key = inp.getAttribute('data-cond-field');
+      const spec = readNumericSpec(inp);
+      bindManagedNumericInput(inp, spec, {
+        getValue: () => state.inputs[key],
+        setValue: (num) => {
+          state.inputs[key] = num;
+          updateDynamicFieldStates();
+          recalculateAndRender({ preserveCondInputs: false });
+        },
+        onEmpty: () => {
+          state.inputs[key] = null;
+          updateDynamicFieldStates();
+          recalculateAndRender({ preserveCondInputs: false });
+        }
       });
     });
 
@@ -847,12 +1081,71 @@
     return count;
   }
 
+  function renderConditionsStatusBar(result) {
+    const bar = $('conditions-status-bar');
+    const summaryEl = $('conditions-drawer-summary');
+    const resetBtn = $('btn-reset-overrides');
+    if (!result) return;
+
+    const suf = result.proposalBundle.sufficiency;
+    const props = result.proposalBundle.proposals;
+    const ovCount = countActiveOverrides(result.overrideFlags);
+
+    if (resetBtn) {
+      resetBtn.disabled = ovCount === 0;
+    }
+
+    const hasHypothesis = Object.values(props).some(
+      (p) => p.basisType === Engine.BASIS_TYPES.HYPOTHESIS || p.secondaryBasis === Engine.BASIS_TYPES.HYPOTHESIS
+    );
+    const hasStatEstimate = Object.values(props).some(
+      (p) => p.basisType === Engine.BASIS_TYPES.STAT_ESTIMATE
+    );
+
+    if (bar) {
+      let estChip = '';
+      if (suf.status === 'insufficient_data') {
+        estChip = `<span class="cond-chip is-warn">${iconSvg('warning', 'icon-xs')} 情報不足（未確定）</span>`;
+      } else if (suf.status === 'provisional_adopted') {
+        estChip = `<span class="cond-chip is-warn">${iconSvg('warning', 'icon-xs')} 自動推定済（暫定仮説補完）</span>`;
+      } else {
+        estChip = `<span class="cond-chip is-ok">${iconSvg('check_circle', 'icon-xs')} 自動推定済</span>`;
+      }
+
+      const ovChip = ovCount > 0
+        ? `<span class="cond-chip is-edited">${iconSvg('edit', 'icon-xs')} 手動調整：${ovCount}項目を変更中</span>`
+        : `<span class="cond-chip">${iconSvg('radio_button_unchecked', 'icon-xs')} 手動調整：なし（自動推定値を適用中）</span>`;
+
+      let basisNoticeChip = '';
+      if (hasHypothesis) {
+        basisNoticeChip = `<span class="cond-chip is-warn">${iconSvg('info', 'icon-xs')} 予測根拠に暫定仮説を含む</span>`;
+      } else if (hasStatEstimate) {
+        basisNoticeChip = `<span class="cond-chip">${iconSvg('info', 'icon-xs')} 外部統計を参考にした推定値を含む</span>`;
+      }
+
+      bar.innerHTML = `${estChip}${ovChip}${basisNoticeChip}`;
+    }
+
+    if (summaryEl) {
+      if (!result.scenarios.standard.isInsufficient) {
+        const stdP = result.resolvedParams.standard;
+        summaryEl.textContent = `標準 解約率 ${stdP.monthlyChurnRate}%/月・リードタイム ${stdP.leadTimeMonths}か月`;
+        summaryEl.className = 'acc-status is-filled';
+      } else {
+        summaryEl.textContent = ovCount > 0 ? `${ovCount}項目調整中` : '詳細・根拠を確認';
+        summaryEl.className = 'acc-status';
+      }
+    }
+  }
+
   function renderConditionSection(result) {
+    renderConditionsStatusBar(result);
     renderSufficiencyBanner(result);
 
-    const ovCount = countActiveOverrides(result.overrideFlags);
-    $('override-count-label').textContent = ovCount > 0 ? `手動調整中: ${ovCount}項目` : '自動推定値を適用中';
-    $('btn-reset-overrides').disabled = ovCount === 0;
+    const drawer = $('conditions-detail-drawer');
+    if (drawer) {
+      drawer.open = !!state.ui.conditionsOpen;
+    }
 
     // 3シナリオ獲得構造サマリー
     const cardsHtml = Engine.SCENARIO_KEYS.map((scKey) => {
@@ -881,12 +1174,15 @@
             <div class="sc-metric-row" style="align-items:center;">
               <span>新規チャネル基準獲得</span>
               <span class="cond-input-wrap">
-                <input type="number" class="cond-input ${isBaseOv ? 'is-overridden' : ''}"
-                  aria-label="${escapeHtml(scRes.label)} 新規チャネル基準獲得"
-                  data-override-key="baseExternalMonthlyNew" data-override-sc="${scKey}"
-                  min="0" max="1000000" step="0.1" value="${baseEffVal}">
-                <span class="status-text">件/月</span>
-                ${isBaseOv ? `<button type="button" class="btn-ghost" data-reset-key="baseExternalMonthlyNew" data-reset-sc="${scKey}" title="自動推定値（${baseAutoVal}）に戻す" aria-label="自動推定値に戻す">${iconSvg('undo', 'icon-xs')}</button>` : ''}
+                <div class="num-input-group is-compact ${isBaseOv ? 'is-overridden' : ''}">
+                  <input type="text" class="num-input cond-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                    aria-label="${escapeHtml(scRes.label)} 新規チャネル基準獲得"
+                    data-override-key="baseExternalMonthlyNew" data-override-sc="${scKey}"
+                    data-min="0" data-max="1000000" data-decimals="2"
+                    value="${formatNumericForBlur(baseEffVal, { decimals: 2 })}">
+                  <span class="num-unit">件/月</span>
+                </div>
+                ${isBaseOv ? `<button type="button" class="btn-ghost" data-reset-key="baseExternalMonthlyNew" data-reset-sc="${scKey}" title="自動推定値（${formatNumericForBlur(baseAutoVal, { decimals: 2 })}）に戻す" aria-label="自動推定値に戻す">${iconSvg('undo', 'icon-xs')}</button>` : ''}
               </span>
             </div>
             <div class="sc-metric-row">
@@ -906,6 +1202,8 @@
       const prop = props[pKey];
       const anyRowOv = Engine.SCENARIO_KEYS.some((sc) => result.overrideFlags[pKey][sc]);
       const isExpanded = !!state.expandedRationales[pKey];
+      const decimals = prop.step < 0.1 || prop.unit.includes('%') ? 2 : (prop.step < 1 ? 1 : 0);
+      const allowNeg = prop.min < 0;
 
       const scCells = Engine.SCENARIO_KEYS.map((sc) => {
         const val = result.resolvedParams[sc][pKey];
@@ -914,13 +1212,17 @@
         return `
           <td>
             <div class="cond-input-wrap">
-              <input type="number" class="cond-input ${isOv ? 'is-overridden' : ''}"
-                aria-label="${escapeHtml(prop.label)}（${Engine.SCENARIO_META[sc].label}）"
-                data-override-key="${pKey}" data-override-sc="${sc}"
-                min="${prop.min}" max="${prop.max}" step="${prop.step}" value="${val}">
-              <span class="status-text" style="min-width:34px;text-align:left;">${escapeHtml(prop.unit)}</span>
+              <div class="num-input-group is-compact ${isOv ? 'is-overridden' : ''}">
+                <input type="text" class="num-input cond-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                  aria-label="${escapeHtml(prop.label)}（${Engine.SCENARIO_META[sc].label}）"
+                  data-override-key="${pKey}" data-override-sc="${sc}"
+                  data-min="${prop.min}" data-max="${prop.max}" data-decimals="${decimals}"
+                  data-allow-negative="${allowNeg ? 'true' : 'false'}"
+                  value="${formatNumericForBlur(val, { decimals })}">
+                <span class="num-unit">${escapeHtml(prop.unit)}</span>
+              </div>
             </div>
-            ${isOv ? `<div class="auto-hint">自動推定値: ${autoVal} <button type="button" class="btn-ghost" data-reset-key="${pKey}" data-reset-sc="${sc}" title="自動推定値に戻す" aria-label="自動推定値に戻す">${iconSvg('undo', 'icon-xs')}</button></div>` : ''}
+            ${isOv ? `<div class="auto-hint">自動推定値: ${formatNumericForBlur(autoVal, { decimals })} <button type="button" class="btn-ghost" data-reset-key="${pKey}" data-reset-sc="${sc}" title="自動推定値に戻す" aria-label="自動推定値に戻す">${iconSvg('undo', 'icon-xs')}</button></div>` : ''}
           </td>
         `;
       }).join('');
@@ -989,27 +1291,39 @@
     document.querySelectorAll('[data-override-key]').forEach((inp) => {
       const pKey = inp.getAttribute('data-override-key');
       const sc = inp.getAttribute('data-override-sc');
+      const spec = readNumericSpec(inp);
+      const wrap = inp.closest('.num-input-group');
 
-      inp.addEventListener('input', () => {
-        const raw = inp.value.trim();
-        if (raw === '' || !Number.isFinite(Number(raw))) return;
-        if (!state.manualOverrides[pKey]) state.manualOverrides[pKey] = {};
-        state.manualOverrides[pKey][sc] = Number(raw);
-        inp.classList.add('is-overridden');
-        recalculateAndRender({ preserveCondInputs: true });
-      });
-
-      inp.addEventListener('change', () => {
-        const raw = inp.value.trim();
-        if (raw === '' || !Number.isFinite(Number(raw))) {
-          if (state.manualOverrides[pKey]) {
-            delete state.manualOverrides[pKey][sc];
-          }
-        } else {
-          if (!state.manualOverrides[pKey]) state.manualOverrides[pKey] = {};
-          state.manualOverrides[pKey][sc] = Number(raw);
+      const getCurrentCondVal = () => {
+        if (state.manualOverrides[pKey] && isNum(state.manualOverrides[pKey][sc])) {
+          return state.manualOverrides[pKey][sc];
         }
-        recalculateAndRender({ preserveCondInputs: false });
+        if (pKey === 'baseExternalMonthlyNew') {
+          return round2(state.lastResult?.scenarios?.[sc]?.channelBase?.autoExternalMonthly ?? 0);
+        }
+        return state.lastResult?.proposalBundle?.proposals?.[pKey]?.values?.[sc] ?? 0;
+      };
+
+      bindManagedNumericInput(inp, spec, {
+        getValue: getCurrentCondVal,
+        setValue: (num, phase) => {
+          if (!state.manualOverrides[pKey]) state.manualOverrides[pKey] = {};
+          state.manualOverrides[pKey][sc] = num;
+          if (wrap) wrap.classList.add('is-overridden');
+          recalculateAndRender({ preserveCondInputs: phase === 'input' });
+        },
+        onEmpty: (phase) => {
+          if (phase === 'blur') {
+            if (state.manualOverrides[pKey]) {
+              delete state.manualOverrides[pKey][sc];
+              if (Object.keys(state.manualOverrides[pKey]).length === 0) {
+                delete state.manualOverrides[pKey];
+              }
+            }
+            if (wrap) wrap.classList.remove('is-overridden');
+            recalculateAndRender({ preserveCondInputs: false });
+          }
+        }
       });
     });
 
@@ -1898,7 +2212,7 @@
       ['A.基本情報', '顧客属性', inp.customerType || '未選択'],
       ['A.基本情報', '対象顧客規模', inp.customerScale || '未選択・不明'],
       ['A.基本情報', '課金単位', inp.billingUnit || '未選択'],
-      ['A.基本情報', '無料体験の有無 / 期間', `${inp.hasFreeTrial} / ${inp.freeTrialPeriod}`],
+      ['A.基本情報', '無料体験の有無 / 期間 / 決済事前登録', `${inp.hasFreeTrial} / ${inp.freeTrialPeriod} / ${inp.hasFreeTrial === 'yes' ? inp.freeTrialCardRequired : '対象外'}`],
       ['A.基本情報', '最低契約期間（か月）', inp.minContractMonths],
       ['B.市場環境', '対象市場の総顧客数', optVal(inp.totalMarketSize, '件')],
       ['B.市場環境', '実際に販売対象となり得る顧客数', optVal(inp.targetMarketSize, '件')],
@@ -2005,9 +2319,7 @@
     if (!options.preserveCondInputs) {
       renderConditionSection(result);
     } else {
-      const ovCount = countActiveOverrides(result.overrideFlags);
-      $('override-count-label').textContent = ovCount > 0 ? `手動調整中: ${ovCount}項目` : '自動推定値を適用中';
-      $('btn-reset-overrides').disabled = ovCount === 0;
+      renderConditionsStatusBar(result);
     }
 
     renderResultsSection(result);
@@ -2021,10 +2333,34 @@
   // ---------------------------------------------------------
   function bindStaticEvents() {
     document.querySelectorAll('[data-field]').forEach((el) => {
-      const handler = () => {
-        const key = el.getAttribute('data-field');
-        const numMode = el.getAttribute('data-num');
+      const key = el.getAttribute('data-field');
+      const numMode = el.getAttribute('data-num');
 
+      if (numMode === 'optional' || numMode === 'required') {
+        const spec = readNumericSpec(el);
+        bindManagedNumericInput(el, spec, {
+          getValue: () => state.inputs[key],
+          setValue: (num) => {
+            state.inputs[key] = num;
+            if (key === 'existingCustomers' || key === 'fitExistingCustomers') {
+              renderChannelConditionalFields();
+            }
+            updateDynamicFieldStates();
+            recalculateAndRender({ preserveCondInputs: false });
+          },
+          onEmpty: () => {
+            state.inputs[key] = numMode === 'required' ? 0 : null;
+            if (key === 'existingCustomers' || key === 'fitExistingCustomers') {
+              renderChannelConditionalFields();
+            }
+            updateDynamicFieldStates();
+            recalculateAndRender({ preserveCondInputs: false });
+          }
+        });
+        return;
+      }
+
+      const handler = () => {
         if (el.tagName === 'SELECT') {
           const opt = el.options[el.selectedIndex];
           if (opt && opt.getAttribute('data-type') === 'number') {
@@ -2032,12 +2368,6 @@
           } else {
             state.inputs[key] = el.value;
           }
-        } else if (numMode === 'optional') {
-          const raw = el.value.trim();
-          state.inputs[key] = raw === '' ? null : Math.max(0, Number(raw) || 0);
-        } else if (numMode === 'required') {
-          const n = Number(el.value);
-          state.inputs[key] = Number.isFinite(n) ? Math.max(0, n) : 0;
         } else {
           state.inputs[key] = el.value;
         }
@@ -2090,11 +2420,49 @@
       recalculateAndRender({ preserveCondInputs: false });
     };
 
-    $('btn-propose').onclick = () => {
-      recalculateAndRender({ preserveCondInputs: false });
-      const sec = $('sec-conditions');
-      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
+    const viewResultsBtn = $('btn-view-results');
+    if (viewResultsBtn) {
+      viewResultsBtn.onclick = () => {
+        recalculateAndRender({ preserveCondInputs: false });
+        const suf = state.lastResult && state.lastResult.proposalBundle && state.lastResult.proposalBundle.sufficiency;
+        if (suf && suf.status === 'insufficient_data') {
+          if (suf.missingPrice) {
+            const priceWrap = $('wrap-monthlyPrice');
+            if (priceWrap) priceWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const priceInp = priceWrap && priceWrap.querySelector('input');
+            if (priceInp) priceInp.focus({ preventScroll: true });
+            return;
+          }
+          const secCond = $('sec-conditions');
+          if (secCond) secCond.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        const secRes = $('sec-results');
+        if (secRes) secRes.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    }
+
+    const jumpCondBtn = $('btn-jump-conditions');
+    if (jumpCondBtn) {
+      jumpCondBtn.onclick = () => {
+        const drawer = $('conditions-detail-drawer');
+        if (drawer) {
+          drawer.open = true;
+          state.ui.conditionsOpen = true;
+          saveStateToStorage(state.lastResult);
+        }
+        const secCond = $('sec-conditions');
+        if (secCond) secCond.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    }
+
+    const condDrawer = $('conditions-detail-drawer');
+    if (condDrawer) {
+      condDrawer.addEventListener('toggle', () => {
+        state.ui.conditionsOpen = condDrawer.open;
+        saveStateToStorage(state.lastResult);
+      });
+    }
 
     $('btn-reset-overrides').onclick = () => {
       state.manualOverrides = {};

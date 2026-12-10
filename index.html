@@ -106,10 +106,10 @@
   <div class="workspace-bar">
     <div class="workspace-bar-inner">
       <nav class="section-nav" aria-label="画面内ナビゲーション">
-        <a href="#sec-inputs">1. 条件入力</a>
-        <a href="#sec-conditions">2. 推定条件</a>
-        <a href="#sec-results">3. 予測結果</a>
-        <a href="#sec-analysis">4. 採算・感度</a>
+        <a href="#sec-inputs">1. 事業情報</a>
+        <a href="#sec-conditions">2. 条件調整（任意）</a>
+        <a href="#sec-results">3. 売上予測結果</a>
+        <a href="#sec-analysis">4. 事業性の評価</a>
       </nav>
       <div id="global-status-indicator" class="global-status" role="status" aria-live="polite"></div>
     </div>
@@ -122,8 +122,12 @@
     <section class="panel" id="sec-inputs">
       <div class="panel-header">
         <div class="panel-title-group">
-          <h2>1. 事業情報の入力</h2>
-          <p class="panel-lead">数値欄の空欄（不明）と「0」（実績・予定なし）は区別されます。</p>
+          <h2>
+            <span class="sec-num">1</span>
+            <svg class="icon" aria-hidden="true"><use href="#ic-tune"/></svg>
+            事業情報の入力
+          </h2>
+          <p class="panel-lead">入力内容は即時に予測へ反映されます。数値欄の空欄（不明）と「0」（実績・予定なし）は区別されます。</p>
         </div>
       </div>
 
@@ -141,18 +145,26 @@
         <div class="field-grid">
           <label class="field" id="wrap-monthlyPrice">
             <span class="field-label field-label-strong">
-              <span>月額利用料金（税抜・円）<span class="req-mark" aria-hidden="true">*</span></span>
+              <span>月額利用料金（税抜）<span class="req-mark" aria-hidden="true">*</span></span>
             </span>
-            <input type="number" data-field="monthlyPrice" data-num="optional" min="0" max="100000000" step="100"
-              placeholder="金額を入力" aria-required="true">
+            <div class="num-input-group">
+              <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                data-field="monthlyPrice" data-num="optional" data-min="0" data-max="100000000" data-decimals="0"
+                placeholder="金額を入力" aria-required="true">
+              <span class="num-unit">円</span>
+            </div>
           </label>
           <label class="field">
             <span class="field-label">販売開始年月</span>
             <input type="month" data-field="startMonth" min="2000-01" max="2099-12">
           </label>
           <label class="field">
-            <span class="field-label">初期有効契約数（件）</span>
-            <input type="number" data-field="initialContracts" data-num="required" min="0" max="100000000" step="1">
+            <span class="field-label">初期有効契約数</span>
+            <div class="num-input-group">
+              <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                data-field="initialContracts" data-num="required" data-min="0" data-max="100000000" data-decimals="0">
+              <span class="num-unit">件</span>
+            </div>
           </label>
           <label class="field">
             <span class="field-label">無料体験の有無</span>
@@ -170,6 +182,19 @@
               <option value="1m">1か月</option>
               <option value="2m">2か月</option>
               <option value="3m">3か月</option>
+            </select>
+          </label>
+          <label class="field" id="wrap-freeTrialCardRequired" hidden>
+            <span class="field-label">
+              <span>決済情報の事前登録</span>
+              <span class="info-tip" tabindex="0" title="無料体験開始時のクレジットカード等登録の有無により、有料転換率の参考統計基準が変わります。">
+                <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
+              </span>
+            </span>
+            <select data-field="freeTrialCardRequired" id="inp-freeTrialCardRequired">
+              <option value="unknown">不明・未定</option>
+              <option value="not_required">不要（登録なしで体験）</option>
+              <option value="required">必要（事前登録必須）</option>
             </select>
           </label>
           <label class="field">
@@ -242,33 +267,57 @@
           </div>
           <div class="field-grid">
             <label class="field" id="wrap-existingCustomers">
-              <span class="field-label">既存の取引顧客数（件）</span>
-              <input type="number" data-field="existingCustomers" data-num="optional" min="0" step="1" placeholder="未入力">
+              <span class="field-label">既存の取引顧客数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-field="existingCustomers" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                <span class="num-unit">件</span>
+              </div>
             </label>
             <label class="field" id="wrap-fitExistingCustomers">
               <span class="field-label">
-                <span>うち対象適合顧客数（件）</span>
+                <span>うち対象適合顧客数</span>
                 <span class="info-tip" tabindex="0" title="「既存顧客への追加販売」の上限母数になります。適合数が不明な場合は取引顧客数のみでも推定します。">
                   <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
                 </span>
               </span>
-              <input type="number" data-field="fitExistingCustomers" data-num="optional" min="0" step="1" placeholder="未入力">
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-field="fitExistingCustomers" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                <span class="num-unit">件</span>
+              </div>
             </label>
             <label class="field" id="wrap-salesLeadListSize">
-              <span class="field-label">営業可能リスト数（件）</span>
-              <input type="number" data-field="salesLeadListSize" data-num="optional" min="0" step="1" placeholder="未入力">
+              <span class="field-label">営業可能リスト数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-field="salesLeadListSize" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                <span class="num-unit">件</span>
+              </div>
             </label>
             <label class="field">
-              <span class="field-label">テスト導入顧客数（件）</span>
-              <input type="number" data-field="pilotCount" data-num="optional" min="0" step="1" placeholder="未入力">
+              <span class="field-label">テスト導入顧客数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-field="pilotCount" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                <span class="num-unit">件</span>
+              </div>
             </label>
             <label class="field">
-              <span class="field-label">購入意向顧客数（件）</span>
-              <input type="number" data-field="purchaseIntentCount" data-num="optional" min="0" step="1" placeholder="未入力">
+              <span class="field-label">購入意向顧客数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-field="purchaseIntentCount" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                <span class="num-unit">件</span>
+              </div>
             </label>
             <label class="field">
-              <span class="field-label">事前問い合わせ件数（件）</span>
-              <input type="number" data-field="preInquiries" data-num="optional" min="0" step="1" placeholder="未入力">
+              <span class="field-label">事前問い合わせ件数</span>
+              <div class="num-input-group">
+                <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                  data-field="preInquiries" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                <span class="num-unit">件</span>
+              </div>
             </label>
             <label class="field">
               <span class="field-label">営業・マーケ活動の今後方針</span>
@@ -311,40 +360,76 @@
               <p class="acc-note">入力された項目は一般的な外部統計よりも優先して予測条件に反映されます（分かる項目のみ入力可）。</p>
               <div class="field-grid">
                 <label class="field">
-                  <span class="field-label">平均月間解約率（%/月）</span>
-                  <input type="number" data-field="simChurnRate" data-num="optional" min="0" max="100" step="0.1" placeholder="未入力">
+                  <span class="field-label">平均月間解約率</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                      data-field="simChurnRate" data-num="optional" data-min="0" data-max="100" data-decimals="2" placeholder="未入力">
+                    <span class="num-unit">%/月</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">無料体験からの有料転換率（%）</span>
-                  <input type="number" data-field="simTrialConvRate" data-num="optional" min="0" max="100" step="0.5" placeholder="未入力">
+                  <span class="field-label">無料体験からの有料転換率</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                      data-field="simTrialConvRate" data-num="optional" data-min="0" data-max="100" data-decimals="1" placeholder="未入力">
+                    <span class="num-unit">%</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">平均月間新規契約数（件/月）</span>
-                  <input type="number" data-field="simMonthlyNew" data-num="optional" min="0" step="0.1" placeholder="未入力">
+                  <span class="field-label">平均月間新規契約数</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                      data-field="simMonthlyNew" data-num="optional" data-min="0" data-decimals="1" placeholder="未入力">
+                    <span class="num-unit">件/月</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">初年度新規契約数（件/年）</span>
-                  <input type="number" data-field="simFirstYearNew" data-num="optional" min="0" step="1" placeholder="未入力">
+                  <span class="field-label">初年度新規契約数</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                      data-field="simFirstYearNew" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                    <span class="num-unit">件/年</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">既存顧客への販売導入率実績（%）</span>
-                  <input type="number" data-field="simExistingSalesRate" data-num="optional" min="0" max="100" step="0.5" placeholder="未入力">
+                  <span class="field-label">既存顧客への販売導入率実績</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                      data-field="simExistingSalesRate" data-num="optional" data-min="0" data-max="100" data-decimals="1" placeholder="未入力">
+                    <span class="num-unit">%</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">既存顧客への販売契約数実績（件）</span>
-                  <input type="number" data-field="simExistingSalesCount" data-num="optional" min="0" step="1" placeholder="未入力">
+                  <span class="field-label">既存顧客への販売契約数実績</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                      data-field="simExistingSalesCount" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                    <span class="num-unit">件</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">販売開始時の対象顧客数（件）</span>
-                  <input type="number" data-field="simTargetCustomers" data-num="optional" min="0" step="1" placeholder="未入力">
+                  <span class="field-label">販売開始時の対象顧客数</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                      data-field="simTargetCustomers" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                    <span class="num-unit">件</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">営業による商談成約率実績（%）</span>
-                  <input type="number" data-field="simSalesCloseRate" data-num="optional" min="0" max="100" step="0.5" placeholder="未入力">
+                  <span class="field-label">営業による商談成約率実績</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                      data-field="simSalesCloseRate" data-num="optional" data-min="0" data-max="100" data-decimals="1" placeholder="未入力">
+                    <span class="num-unit">%</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">営業による月間獲得実績（件/月）</span>
-                  <input type="number" data-field="simSalesMonthlyWins" data-num="optional" min="0" step="0.1" placeholder="未入力">
+                  <span class="field-label">営業による月間獲得実績</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="decimal" autocomplete="off" spellcheck="false"
+                      data-field="simSalesMonthlyWins" data-num="optional" data-min="0" data-decimals="1" placeholder="未入力">
+                    <span class="num-unit">件/月</span>
+                  </div>
                 </label>
               </div>
             </div>
@@ -384,16 +469,24 @@
                 </label>
                 <label class="field">
                   <span class="field-label">
-                    <span>対象市場の総顧客数（件）</span>
+                    <span>対象市場の総顧客数</span>
                     <span class="info-tip" tabindex="0" title="有効契約数の上限・市場占有率の分母に使用します。市場規模だけで獲得率を機械的に引き上げる計算は行いません。">
                       <svg class="icon icon-xs" aria-hidden="true"><use href="#ic-help_outline"/></svg>
                     </span>
                   </span>
-                  <input type="number" data-field="totalMarketSize" data-num="optional" min="0" step="1" placeholder="未入力">
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                      data-field="totalMarketSize" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                    <span class="num-unit">件</span>
+                  </div>
                 </label>
                 <label class="field">
-                  <span class="field-label">実際に販売対象となり得る顧客数（件）</span>
-                  <input type="number" data-field="targetMarketSize" data-num="optional" min="0" step="1" placeholder="未入力（総顧客数を上限）">
+                  <span class="field-label">実際に販売対象となり得る顧客数</span>
+                  <div class="num-input-group">
+                    <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                      data-field="targetMarketSize" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力（総顧客数を上限）">
+                    <span class="num-unit">件</span>
+                  </div>
                 </label>
                 <label class="field">
                   <span class="field-label">自社・提供者の市場認知度</span>
@@ -584,29 +677,53 @@
             </div>
             <div class="field-grid">
               <label class="field">
-                <span class="field-label">初期開発費・初期投資額（円）</span>
-                <input type="number" data-field="initialInvestment" data-num="optional" min="0" step="10000" placeholder="未入力">
+                <span class="field-label">初期開発費・初期投資額</span>
+                <div class="num-input-group">
+                  <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                    data-field="initialInvestment" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                  <span class="num-unit">円</span>
+                </div>
               </label>
               <label class="field">
-                <span class="field-label">月間固定費（円/月）</span>
-                <input type="number" data-field="monthlyFixedCost" data-num="optional" min="0" step="1000" placeholder="未入力">
+                <span class="field-label">月間固定費</span>
+                <div class="num-input-group">
+                  <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                    data-field="monthlyFixedCost" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                  <span class="num-unit">円/月</span>
+                </div>
               </label>
               <label class="field">
-                <span class="field-label">1契約あたり月間変動費（円/契約）</span>
-                <input type="number" data-field="monthlyVariableCost" data-num="optional" min="0" step="10" placeholder="未入力">
+                <span class="field-label">1契約あたり月間変動費</span>
+                <div class="num-input-group">
+                  <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                    data-field="monthlyVariableCost" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                  <span class="num-unit">円/契約</span>
+                </div>
               </label>
               <label class="field">
-                <span class="field-label">その他月間マーケティング費用（円/月）</span>
-                <input type="number" data-field="monthlyMarketingCost" data-num="optional" min="0" step="1000" placeholder="未入力">
+                <span class="field-label">その他月間マーケティング費用</span>
+                <div class="num-input-group">
+                  <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                    data-field="monthlyMarketingCost" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                  <span class="num-unit">円/月</span>
+                </div>
                 <span class="field-hint" id="ad-budget-cost-hint"></span>
               </label>
               <label class="field">
-                <span class="field-label">目標投資回収期間（か月）</span>
-                <input type="number" data-field="targetPaybackMonths" data-num="optional" min="1" max="120" step="1" placeholder="未入力">
+                <span class="field-label">目標投資回収期間</span>
+                <div class="num-input-group">
+                  <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                    data-field="targetPaybackMonths" data-num="optional" data-min="1" data-max="120" data-decimals="0" placeholder="未入力">
+                  <span class="num-unit">か月</span>
+                </div>
               </label>
               <label class="field">
-                <span class="field-label">目標年間売上（参考比較用・円/年）</span>
-                <input type="number" data-field="targetAnnualRevenue" data-num="optional" min="0" step="10000" placeholder="未入力">
+                <span class="field-label">目標年間売上（参考比較用）</span>
+                <div class="num-input-group">
+                  <input type="text" class="num-input" inputmode="numeric" autocomplete="off" spellcheck="false"
+                    data-field="targetAnnualRevenue" data-num="optional" data-min="0" data-decimals="0" placeholder="未入力">
+                  <span class="num-unit">円/年</span>
+                </div>
               </label>
             </div>
             <label class="inline-check">
@@ -619,71 +736,90 @@
 
       <!-- 主要アクションバー -->
       <div class="primary-action-bar">
-        <span class="action-hint">手動調整した予測条件は、再推定しても上書きされません。</span>
-        <button type="button" class="btn-primary" id="btn-propose">
-          <svg class="icon" aria-hidden="true"><use href="#ic-calculate"/></svg>予測条件を自動推定
+        <span class="action-hint">入力に応じて予測条件と売上予測が自動更新されます（手動調整済みの条件は上書きされません）。</span>
+        <button type="button" class="btn-primary" id="btn-view-results">
+          <svg class="icon" aria-hidden="true"><use href="#ic-monitoring"/></svg>予測結果を見る
         </button>
       </div>
     </section>
 
     <!-- =========================================================
-         2. 推定条件の確認・調整（根拠表示・手動調整）
+         2. 予測条件の調整（任意・根拠確認）
          ========================================================= -->
     <section class="panel" id="sec-conditions">
       <div class="panel-header">
         <div class="panel-title-group">
           <h2>
+            <span class="sec-num">2</span>
             <svg class="icon" aria-hidden="true"><use href="#ic-calculate"/></svg>
-            2. 推定条件の確認・手動調整
+            予測条件の調整
+            <span class="sec-opt-tag">任意</span>
           </h2>
         </div>
         <div class="panel-actions">
-          <span id="override-count-label" class="status-text"></span>
-          <button type="button" class="btn-secondary btn-sm" id="btn-reset-overrides">
-            <svg class="icon" aria-hidden="true"><use href="#ic-undo"/></svg>すべて自動推定値に戻す
+          <button type="button" class="btn-header-light btn-sm" id="btn-reset-overrides" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#ic-undo"/></svg>手動調整をリセット
           </button>
-          <a href="#sec-results" class="btn-primary btn-sm link-btn">
-            <svg class="icon" aria-hidden="true"><use href="#ic-monitoring"/></svg>予測結果を確認
-          </a>
         </div>
       </div>
 
+      <div id="conditions-status-bar" class="conditions-status-bar"></div>
       <div id="sufficiency-banner"></div>
 
-      <!-- 3シナリオの獲得構造サマリー -->
-      <div class="scenario-strip" id="condition-scenario-cards"></div>
-
-      <!-- 予測条件一覧テーブル -->
-      <div class="table-wrap">
-        <table class="cond-table" id="conditions-table"></table>
-      </div>
-
-      <!-- 参照公開統計・暫定仮説一覧 -->
-      <details class="acc-item" style="margin-top:14px;">
+      <details class="acc-item conditions-drawer" id="conditions-detail-drawer">
         <summary>
           <span class="acc-left">
-            <svg class="icon" aria-hidden="true"><use href="#ic-info"/></svg>
-            <span class="acc-title">参照している公開統計・ベンチマークおよび暫定仮説の定義</span>
+            <svg class="icon" aria-hidden="true"><use href="#ic-tune"/></svg>
+            <span class="acc-title">推定された予測条件・根拠を確認・調整する</span>
           </span>
           <span class="acc-right">
+            <span class="acc-status" id="conditions-drawer-summary"></span>
             <svg class="icon acc-chevron" aria-hidden="true"><use href="#ic-expand_more"/></svg>
           </span>
         </summary>
-        <div class="acc-body" id="benchmarks-reference-list"></div>
+        <div class="acc-body">
+          <!-- 3シナリオの獲得構造サマリー -->
+          <div class="scenario-strip" id="condition-scenario-cards"></div>
+
+          <!-- 予測条件一覧テーブル -->
+          <div class="table-wrap">
+            <table class="cond-table" id="conditions-table"></table>
+          </div>
+
+          <!-- 参照公開統計・暫定仮説一覧 -->
+          <details class="acc-item" style="margin-top:14px;">
+            <summary>
+              <span class="acc-left">
+                <svg class="icon" aria-hidden="true"><use href="#ic-info"/></svg>
+                <span class="acc-title">参照している公開統計・ベンチマークおよび暫定仮説の定義</span>
+              </span>
+              <span class="acc-right">
+                <svg class="icon acc-chevron" aria-hidden="true"><use href="#ic-expand_more"/></svg>
+              </span>
+            </summary>
+            <div class="acc-body" id="benchmarks-reference-list"></div>
+          </details>
+        </div>
       </details>
     </section>
 
     <!-- =========================================================
-         3. 予測結果・グラフ・年次/月次集計
+         3. 売上予測結果・グラフ・年次/月次集計
          ========================================================= -->
     <section class="panel" id="sec-results">
       <div class="panel-header">
         <div class="panel-title-group">
           <h2>
+            <span class="sec-num">3</span>
             <svg class="icon" aria-hidden="true"><use href="#ic-monitoring"/></svg>
-            3. 36か月予測結果
+            売上予測結果（36か月）
           </h2>
           <p class="panel-lead">3シナリオは予測条件の変動幅を示す試算であり、統計的信頼区間や発生確率ではありません。</p>
+        </div>
+        <div class="panel-actions">
+          <button type="button" class="btn-header-light btn-sm" id="btn-jump-conditions">
+            <svg class="icon" aria-hidden="true"><use href="#ic-tune"/></svg>予測条件を調整
+          </button>
         </div>
       </div>
 
@@ -765,8 +901,9 @@
       <div class="panel-header">
         <div class="panel-title-group">
           <h2>
+            <span class="sec-num">4</span>
             <svg class="icon" aria-hidden="true"><use href="#ic-account_balance_wallet"/></svg>
-            4. 投資回収・感度分析
+            事業性の評価（投資回収・感度分析）
           </h2>
         </div>
       </div>
