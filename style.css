@@ -664,25 +664,17 @@ select:disabled {
   color: var(--text-muted);
 }
 
-/* Management / Display fields row */
-.mgmt-fields-row {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border);
+/* Independent Service Meta Panel */
+.panel-service-meta {
+  padding-bottom: 18px;
 }
 
-.mgmt-caption {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-bottom: 8px;
+.panel-service-meta .panel-header {
+  margin-bottom: 14px;
 }
 
-.mgmt-grid input,
-.mgmt-grid select {
-  height: 32px;
-  font-size: 12.5px;
-  border-color: var(--border);
-  background: var(--surface-subtle);
+.service-meta-grid {
+  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
 }
 
 /* Subblocks inside Acquisition Group */
@@ -1556,6 +1548,26 @@ tbody tr:last-child td {
   font-weight: 600;
 }
 
+/* Toast Notification */
+.app-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--sec-band-bg);
+  color: #ffffff;
+  border: 1px solid var(--sec-band-border);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+  max-width: calc(100vw - 32px);
+}
+
 @media (max-width: 960px) {
   .scenario-strip,
   .two-col,
@@ -1586,7 +1598,12 @@ tbody tr:last-child td {
     padding: 11px 14px;
   }
 
+  .panel-service-meta .panel-header {
+    margin-bottom: 12px;
+  }
+
   .field-grid,
+  .service-meta-grid,
   .channel-chips {
     grid-template-columns: 1fr;
   }
@@ -1594,5 +1611,12 @@ tbody tr:last-child td {
   .section-nav a {
     padding: 8px 9px;
     font-size: 12px;
+  }
+
+  .app-toast {
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    justify-content: center;
   }
 }

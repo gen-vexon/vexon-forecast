@@ -5,6 +5,13 @@
   const PREV_V3_STORAGE_KEY = 'vexon-forecast-v3';
   const PREV_V2_STORAGE_KEY = 'vexon-forecast-v2';
   const LEGACY_V1_STORAGE_KEY = 'subscription-forecast-v1';
+  const SHARE_HASH_PREFIX = '#s=';
+  const VALID_CHANNEL_SET = new Set([
+    'existing_upsell', 'email', 'direct_sales', 'web_ads', 'seo_web', 'seminar', 'partner', 'referral'
+  ]);
+
+  let isHashSharedSession = false;
+  let toastTimer = null;
 
   const Engine = window.VexonEngine;
   const BenchmarksLib = window.VexonBenchmarks;
@@ -489,6 +496,7 @@
   }
 
   function saveStateToStorage(result) {
+    if (isHashSharedSession) return;
     try {
       const autoEstimated = {};
       if (result && result.proposalBundle && result.proposalBundle.proposals) {
@@ -516,6 +524,216 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch (_) {
       // ストレージ制限時は無視
+    }
+  }
+
+  // ---------------------------------------------------------
+  // トースト通知 & 共有URLエンコード/デコード（ハッシュ完結・外部送信なし）
+  // ---------------------------------------------------------
+  function showToast(message, iconName = 'check_circle') {
+    const el = $('app-toast');
+    if (!el) return;
+    el.innerHTML = `${iconSvg(iconName, 'icon-xs')} <span>${escapeHtml(message)}</span>`;
+    el.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.hidden = true;
+      toastTimer = null;
+    }, 2800);
+  }
+
+  function bytesToBase64Url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToBytes(b64u) {
+    const pad = b64u.length % 4 === 0 ? '' : '='.repeat(4 - (b64u.length % 4));
+    const b64 = b64u.replace(/-/g, '+').replace(/_/g, '/') + pad;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  async function transformStreamBytes(bytes, StreamCtor) {
+    const stream = new StreamCtor('deflate-raw');
+    const writer = stream.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const buf = await new Response(stream.readable).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  function buildSharePayload() {
+    const defaults = Engine.getDefaultInputs();
+    const diffInputs = { startMonth: state.inputs.startMonth };
+
+    for (const k of Object.keys(defaults)) {
+      if (k === 'startMonth') continue;
+      const cur = state.inputs[k];
+      const def = defaults[k];
+      if (Array.isArray(def)) {
+        const curArr = Array.isArray(cur) ? cur : [];
+        if (curArr.length !== def.length || curArr.some((v, idx) => v !== def[idx])) {
+          diffInputs[k] = [...curArr];
+        }
+      } else if (cur !== def) {
+        diffInputs[k] = cur;
+      }
+    }
+
+    const cleanOverrides = sanitizeOverrides(state.manualOverrides);
+    const payload = {
+      v: 4,
+      i: diffInputs,
+      u: {
+        chartMetric: state.ui.chartMetric,
+        annualTab: state.ui.annualTab,
+        monthlyTab: state.ui.monthlyTab,
+        conditionsOpen: !!state.ui.conditionsOpen
+      }
+    };
+    if (Object.keys(cleanOverrides).length > 0) {
+      payload.o = cleanOverrides;
+    }
+    return payload;
+  }
+
+  async function encodeSharePayload(payload) {
+    const rawBytes = new TextEncoder().encode(JSON.stringify(payload));
+    if (typeof CompressionStream === 'function') {
+      try {
+        const compressed = await transformStreamBytes(rawBytes, CompressionStream);
+        return 'z1.' + bytesToBase64Url(compressed);
+      } catch (_) {
+        // 非対応環境・失敗時は非圧縮フォーマットへフォールバック
+      }
+    }
+    return 'u1.' + bytesToBase64Url(rawBytes);
+  }
+
+  async function decodeShareHash(hashStr) {
+    try {
+      if (typeof hashStr !== 'string' || !hashStr.startsWith(SHARE_HASH_PREFIX)) return null;
+      const token = hashStr.slice(SHARE_HASH_PREFIX.length).trim();
+      if (!token) return null;
+
+      let jsonText = '';
+      if (token.startsWith('z1.')) {
+        if (typeof DecompressionStream !== 'function') return null;
+        const compressedBytes = base64UrlToBytes(token.slice(3));
+        const rawBytes = await transformStreamBytes(compressedBytes, DecompressionStream);
+        jsonText = new TextDecoder().decode(rawBytes);
+      } else if (token.startsWith('u1.')) {
+        const rawBytes = base64UrlToBytes(token.slice(3));
+        jsonText = new TextDecoder().decode(rawBytes);
+      } else {
+        return null;
+      }
+
+      const parsed = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== 'object' || parsed.v !== 4) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function applyDecodedSharePayload(parsed) {
+    const defaults = Engine.getDefaultInputs();
+    const mergedInputs = { ...defaults };
+    const srcInputs = parsed.i && typeof parsed.i === 'object' ? parsed.i : {};
+
+    for (const k of Object.keys(defaults)) {
+      if (!Object.prototype.hasOwnProperty.call(srcInputs, k)) continue;
+      const val = srcInputs[k];
+      const def = defaults[k];
+
+      if (k === 'channels') {
+        if (Array.isArray(val)) {
+          mergedInputs.channels = Array.from(new Set(val.filter((c) => typeof c === 'string' && VALID_CHANNEL_SET.has(c))));
+        }
+      } else if (k === 'startMonth') {
+        if (typeof val === 'string' && /^\d{4}-\d{2}$/.test(val)) {
+          mergedInputs.startMonth = val;
+        }
+      } else if (typeof def === 'boolean') {
+        if (typeof val === 'boolean') mergedInputs[k] = val;
+      } else if (def === null || typeof def === 'number') {
+        if ((val === null && def === null) || (typeof val === 'number' && Number.isFinite(val))) {
+          mergedInputs[k] = val;
+        }
+      } else if (typeof def === 'string') {
+        if (typeof val === 'string') {
+          mergedInputs[k] = k === 'serviceName' ? val.slice(0, 100) : val;
+        }
+      }
+    }
+
+    const sanitizedOv = sanitizeOverrides(parsed.o);
+    const validOverrides = {};
+    for (const [pKey, scMap] of Object.entries(sanitizedOv)) {
+      const cleanMap = {};
+      for (const sc of Engine.SCENARIO_KEYS) {
+        if (typeof scMap[sc] === 'number' && Number.isFinite(scMap[sc])) {
+          cleanMap[sc] = scMap[sc];
+        }
+      }
+      if (Object.keys(cleanMap).length > 0) {
+        validOverrides[pKey] = cleanMap;
+      }
+    }
+
+    const nextUi = { chartMetric: 'mrr', annualTab: 'all', monthlyTab: 'standard', conditionsOpen: false };
+    if (parsed.u && typeof parsed.u === 'object') {
+      if (['mrr', 'arr', 'active', 'new', 'profit'].includes(parsed.u.chartMetric)) {
+        nextUi.chartMetric = parsed.u.chartMetric;
+      }
+      if (['all', 'conservative', 'standard', 'aggressive'].includes(parsed.u.annualTab)) {
+        nextUi.annualTab = parsed.u.annualTab;
+      }
+      if (['conservative', 'standard', 'aggressive'].includes(parsed.u.monthlyTab)) {
+        nextUi.monthlyTab = parsed.u.monthlyTab;
+      }
+      if (typeof parsed.u.conditionsOpen === 'boolean') {
+        nextUi.conditionsOpen = parsed.u.conditionsOpen;
+      }
+    }
+
+    state.inputs = mergedInputs;
+    state.manualOverrides = validOverrides;
+    state.ui = nextUi;
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {
+        // 権限や非セキュアコンテキスト時はテキストエリア経由フォールバックへ
+      }
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -2819,25 +3037,82 @@
     $('btn-csv-monthly-2').onclick = downloadMonthlyCsv;
     $('btn-csv-conditions').onclick = downloadConditionsCsv;
     $('btn-csv-conditions-2').onclick = downloadConditionsCsv;
+
+    const shareBtn = $('btn-share-url');
+    if (shareBtn) {
+      shareBtn.onclick = async () => {
+        try {
+          const encoded = await encodeSharePayload(buildSharePayload());
+          const baseUrl = window.location.href.split('#')[0];
+          const shareUrl = `${baseUrl}${SHARE_HASH_PREFIX}${encoded}`;
+          const copied = await copyTextToClipboard(shareUrl);
+          if (copied) {
+            showToast('共有URLをコピーしました');
+          } else {
+            showToast('共有URLのコピーに失敗しました', 'error_outline');
+          }
+        } catch (_) {
+          showToast('共有URLの生成に失敗しました', 'error_outline');
+        }
+      };
+    }
+  }
+
+  function syncUiTabButtons() {
+    document.querySelectorAll('[data-chart-metric]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-chart-metric') === (state.ui.chartMetric || 'mrr'));
+    });
+    document.querySelectorAll('[data-annual-sc]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-annual-sc') === state.ui.annualTab);
+    });
+    document.querySelectorAll('[data-monthly-sc]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-monthly-sc') === state.ui.monthlyTab);
+    });
   }
 
   // ---------------------------------------------------------
-  // 起動
+  // 起動・ハッシュ共有復元
   // ---------------------------------------------------------
-  loadStateFromStorage();
-  syncFormFromState();
-  renderBenchmarksReference();
-  bindStaticEvents();
+  async function loadInitialOrSharedState() {
+    if (window.location.hash && window.location.hash.startsWith(SHARE_HASH_PREFIX)) {
+      const decoded = await decodeShareHash(window.location.hash);
+      if (decoded) {
+        applyDecodedSharePayload(decoded);
+        isHashSharedSession = true;
+        return;
+      }
+    }
+    isHashSharedSession = false;
+    loadStateFromStorage();
+  }
 
-  document.querySelectorAll('[data-chart-metric]').forEach((b) => {
-    b.classList.toggle('active', b.getAttribute('data-chart-metric') === (state.ui.chartMetric || 'mrr'));
-  });
-  document.querySelectorAll('[data-annual-sc]').forEach((b) => {
-    b.classList.toggle('active', b.getAttribute('data-annual-sc') === state.ui.annualTab);
-  });
-  document.querySelectorAll('[data-monthly-sc]').forEach((b) => {
-    b.classList.toggle('active', b.getAttribute('data-monthly-sc') === state.ui.monthlyTab);
+  async function initApp() {
+    await loadInitialOrSharedState();
+    syncFormFromState();
+    renderBenchmarksReference();
+    bindStaticEvents();
+    syncUiTabButtons();
+    recalculateAndRender({ preserveCondInputs: false });
+  }
+
+  window.addEventListener('hashchange', async () => {
+    if (window.location.hash && window.location.hash.startsWith(SHARE_HASH_PREFIX)) {
+      const decoded = await decodeShareHash(window.location.hash);
+      if (decoded) {
+        applyDecodedSharePayload(decoded);
+        isHashSharedSession = true;
+        syncFormFromState();
+        syncUiTabButtons();
+        recalculateAndRender({ preserveCondInputs: false });
+      }
+    } else {
+      isHashSharedSession = false;
+      loadStateFromStorage();
+      syncFormFromState();
+      syncUiTabButtons();
+      recalculateAndRender({ preserveCondInputs: false });
+    }
   });
 
-  recalculateAndRender({ preserveCondInputs: false });
+  initApp();
 })();
