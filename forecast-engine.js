@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * vexon-forecast 予測条件提案・36か月月次予測・投資回収・感度分析エンジン
+ * サブスクリプション売上予測 予測条件提案・36か月月次予測・投資回収・感度分析エンジン
  * 外部API・乱数に依存しない純粋決定論ロジック（ブラウザ / Node検証の両対応）
  */
 (function (global) {
@@ -23,66 +23,71 @@
     aggressive: { key: 'aggressive', label: '積極的', color: '#0d9488' }
   };
 
+  function getCurrentYearMonth() {
+    const now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  }
+
   /**
-   * 初期入力例（第4章：訪問スケジュール管理アプリ / 訪問看護ステーション向けBtoB SaaS）
+   * 汎用初期状態（特定サービスや業界を前提としない白紙状態）
    */
   function getDefaultInputs() {
     return {
       // A. 基本情報
-      serviceName: '訪問スケジュール管理アプリ',
-      startMonth: '2027-01',
-      monthlyPrice: 6000,
+      serviceName: '',
+      startMonth: getCurrentYearMonth(),
+      monthlyPrice: null,
       initialContracts: 0,
-      customerType: 'BtoB',
-      customerScale: 'small', // individual | small | smb | enterprise
-      billingUnit: 'facility', // individual | facility | corp | other
-      hasFreeTrial: 'yes', // yes | no | unknown
-      freeTrialPeriod: '1m', // none | 14d | 1m | 2m | 3m
-      minContractMonths: 0, // 0 | 3 | 6 | 12 | 24
+      customerType: '',
+      customerScale: '',
+      billingUnit: '',
+      hasFreeTrial: 'unknown',
+      freeTrialPeriod: 'none',
+      minContractMonths: 0,
 
       // B. 市場環境
-      totalMarketSize: 20051, // 全国訪問看護事業協会 令和8年4月1日現在 稼働数 20,051か所
-      targetMarketSize: 6000, // うち対象地域・規模等の実販売対象想定
-      marketGrowth: 'growing', // shrinking | flat | growing | unknown
-      customerNeed: 'high', // low | normal | high | unknown
-      competitionLevel: 'normal', // low | normal | high | unknown
-      priceComparison: 'same', // cheaper | same | expensive | unknown
-      switchingNeed: 'partial', // none | partial | required | unknown
+      totalMarketSize: null,
+      targetMarketSize: null,
+      marketGrowth: 'unknown',
+      customerNeed: 'unknown',
+      competitionLevel: 'unknown',
+      priceComparison: 'unknown',
+      switchingNeed: 'unknown',
 
       // C. 既存顧客・販売基盤（null = 不明・未入力、0 = 0件）
-      existingCustomers: 120,
-      fitExistingCustomers: 80,
-      salesLeadListSize: 1200,
-      preInquiries: 12,
-      purchaseIntentCount: 6,
-      pilotCount: 4,
-      brandAwareness: 'normal', // low | normal | high | unknown
+      existingCustomers: null,
+      fitExistingCustomers: null,
+      salesLeadListSize: null,
+      preInquiries: null,
+      purchaseIntentCount: null,
+      pilotCount: null,
+      brandAwareness: 'unknown',
 
       // D. 販売・マーケティング
-      channels: ['existing_upsell', 'direct_sales', 'seo_web'],
-      salesReps: 1,
-      monthlySalesCalls: 60,
+      channels: [],
+      salesReps: null,
+      monthlySalesCalls: null,
       emailListCount: null,
       monthlyAdBudget: null,
-      monthlyWebVisits: 900,
+      monthlyWebVisits: null,
       monthlyWebInquiries: null,
-      monthlyFreeTrials: 18,
+      monthlyFreeTrials: null,
       annualSeminars: null,
       seminarLeadsPerEvent: null,
       partnerCount: null,
-      activityTrend: 'maintain', // shrink | maintain | expand | unknown
+      activityTrend: 'unknown',
 
       // E. サービス特性
-      usageFrequency: 'daily', // daily | weekly | monthly | irregular | unknown
-      businessDependency: 'efficiency', // essential | efficiency | auxiliary | unknown
-      usageScope: 'multiple', // individual | multiple | org | unknown
-      easeOfAdoption: 'normal', // easy | normal | hard | unknown
-      easeOfSwitchingOut: 'normal', // easy | normal | hard | unknown
-      dataAccumulation: 'continuous', // none | partial | continuous | unknown
-      demandContinuity: 'continuous', // temporary | continuous | unknown
-      functionalAdvantage: 'normal', // low | normal | high | unknown
-      clarityOfEffect: 'high', // low | normal | high | unknown
-      hasOnboardingSupport: 'yes', // yes | no | unknown
+      usageFrequency: 'unknown',
+      businessDependency: 'unknown',
+      usageScope: 'unknown',
+      easeOfAdoption: 'unknown',
+      easeOfSwitchingOut: 'unknown',
+      dataAccumulation: 'unknown',
+      demandContinuity: 'unknown',
+      functionalAdvantage: 'unknown',
+      clarityOfEffect: 'unknown',
+      hasOnboardingSupport: 'unknown',
 
       // F. 類似サービスの実績（任意）
       simTargetCustomers: null,
@@ -95,7 +100,7 @@
       simSalesCloseRate: null,
       simSalesMonthlyWins: null,
 
-      // G. 原価・投資回収目標（任意：初期状態は未入力とし、売上予測とは完全分離）
+      // G. 原価・投資回収目標（任意：売上予測とは完全分離）
       initialInvestment: null,
       monthlyFixedCost: null,
       monthlyVariableCost: null,
@@ -110,81 +115,10 @@
   }
 
   /**
-   * 白紙（新規サービス入力用）の初期値
+   * 初期状態（白紙）を返す
    */
   function getBlankInputs() {
-    return {
-      serviceName: '',
-      startMonth: '2027-01',
-      monthlyPrice: 5000,
-      initialContracts: 0,
-      customerType: 'BtoB',
-      customerScale: 'small',
-      billingUnit: 'corp',
-      hasFreeTrial: 'unknown',
-      freeTrialPeriod: 'none',
-      minContractMonths: 0,
-
-      totalMarketSize: null,
-      targetMarketSize: null,
-      marketGrowth: 'unknown',
-      customerNeed: 'unknown',
-      competitionLevel: 'unknown',
-      priceComparison: 'unknown',
-      switchingNeed: 'unknown',
-
-      existingCustomers: null,
-      fitExistingCustomers: null,
-      salesLeadListSize: null,
-      preInquiries: null,
-      purchaseIntentCount: null,
-      pilotCount: null,
-      brandAwareness: 'unknown',
-
-      channels: [],
-      salesReps: null,
-      monthlySalesCalls: null,
-      emailListCount: null,
-      monthlyAdBudget: null,
-      monthlyWebVisits: null,
-      monthlyWebInquiries: null,
-      monthlyFreeTrials: null,
-      annualSeminars: null,
-      seminarLeadsPerEvent: null,
-      partnerCount: null,
-      activityTrend: 'unknown',
-
-      usageFrequency: 'unknown',
-      businessDependency: 'unknown',
-      usageScope: 'unknown',
-      easeOfAdoption: 'unknown',
-      easeOfSwitchingOut: 'unknown',
-      dataAccumulation: 'unknown',
-      demandContinuity: 'unknown',
-      functionalAdvantage: 'unknown',
-      clarityOfEffect: 'unknown',
-      hasOnboardingSupport: 'unknown',
-
-      simTargetCustomers: null,
-      simFirstYearNew: null,
-      simMonthlyNew: null,
-      simChurnRate: null,
-      simTrialConvRate: null,
-      simExistingSalesRate: null,
-      simExistingSalesCount: null,
-      simSalesCloseRate: null,
-      simSalesMonthlyWins: null,
-
-      initialInvestment: null,
-      monthlyFixedCost: null,
-      monthlyVariableCost: null,
-      monthlyMarketingCost: null,
-      includeAdBudgetInCost: true,
-      targetPaybackMonths: null,
-      targetAnnualRevenue: null,
-
-      adoptProvisionalFallback: false
-    };
+    return getDefaultInputs();
   }
 
   function isNum(v) {
@@ -204,7 +138,7 @@
   }
 
   function formatYearMonth(startYm, offsetMonths) {
-    const valid = /^\d{4}-\d{2}$/.test(String(startYm || '')) ? startYm : '2027-01';
+    const valid = /^\d{4}-\d{2}$/.test(String(startYm || '')) ? startYm : getCurrentYearMonth();
     const parts = valid.split('-').map(Number);
     const total = parts[0] * 12 + (parts[1] - 1) + offsetMonths;
     const y = Math.floor(total / 12);
@@ -406,6 +340,8 @@
       (isNum(inputs.simMonthlyNew) && inputs.simMonthlyNew > 0) ||
       (isNum(inputs.simFirstYearNew) && inputs.simFirstYearNew > 0);
 
+    const hasPrice = isNum(inputs.monthlyPrice);
+
     const hasAnyConcretePositiveSource =
       hasPositiveInitial ||
       hasPositivePrelaunch ||
@@ -418,9 +354,22 @@
       hasPositivePartner ||
       hasPositiveSimilarNew;
 
+    if (!hasPrice) {
+      return {
+        status: 'insufficient_data',
+        missingPrice: true,
+        missingAcquisition: !hasAnyConcretePositiveSource,
+        message: !hasAnyConcretePositiveSource
+          ? '予測を開始するには、「月額利用料金」および顧客獲得の基礎情報（既存顧客数、販売チャネルの活動量、事前引合、または類似実績）を入力してください。'
+          : '売上を試算するには、「A. 基本情報」の月額利用料金（税抜・円）を入力してください。'
+      };
+    }
+
     if (hasAnyConcretePositiveSource) {
       return {
         status: 'ready',
+        missingPrice: false,
+        missingAcquisition: false,
         message: '入力された事業基盤・販売活動情報から3シナリオを推定しました。'
       };
     }
@@ -485,7 +434,9 @@
 
     return {
       status: 'insufficient_data',
-      message: '新規契約数を推定するための基礎情報（既存顧客数、営業活動量、Web訪問/体験数、広告予算、または類似実績）が未入力です。根拠のない売上確定を避けるため、該当項目を入力するか、参考条件（暫定仮説）を採用して試算してください。'
+      missingPrice: false,
+      missingAcquisition: true,
+      message: '新規契約数を推定するための基礎情報（既存顧客数、営業活動量、Web流入/体験数、広告予算、または類似実績）が未入力です。根拠のない売上確定を避けるため、該当項目を入力するか、参考条件（暫定仮説）を採用して試算してください。'
     };
   }
 
@@ -993,7 +944,9 @@
       const price = Number(inputs.monthlyPrice) || 5000;
       const baseCpl = inputs.customerType === 'BtoC'
         ? clamp(price * 1.2, 2500, 12000)
-        : clamp(Math.max(9000, price * 1.8), 9000, 45000);
+        : inputs.customerType === 'BtoB'
+          ? clamp(Math.max(9000, price * 1.8), 9000, 45000)
+          : clamp(Math.max(6000, price * 1.5), 6000, 35000);
       const cpl = scenarioKey === 'conservative' ? baseCpl * 1.35 : scenarioKey === 'aggressive' ? baseCpl * 0.75 : baseCpl;
       const estimatedLeads = inputs.monthlyAdBudget / cpl;
       const convRate = inputs.hasFreeTrial === 'yes'
@@ -1008,7 +961,7 @@
     if (channels.includes('seminar') && isNum(inputs.annualSeminars) && inputs.annualSeminars > 0) {
       const leadsPerEvent = isNum(inputs.seminarLeadsPerEvent) && inputs.seminarLeadsPerEvent > 0
         ? inputs.seminarLeadsPerEvent
-        : (inputs.customerType === 'BtoB' ? 15 : 25);
+        : (inputs.customerType === 'BtoB' ? 15 : inputs.customerType === 'BtoC' ? 25 : 20);
       const monthlyLeads = (inputs.annualSeminars / 12) * leadsPerEvent;
       seminarMonthly = monthlyLeads * (scParams.inquiryConversionRate / 100) * 0.7; // 展示会名刺は能動問合せより温度感を0.7倍補正
     }
@@ -1040,7 +993,7 @@
         similarFallbackMonthly = (inputs.simFirstYearNew / 12) * mult;
       } else if (sufficiencyStatus === 'provisional_adopted') {
         // 情報不足時に利用者が明示的に「暫定仮説を採用して試算」を押した場合のみ参考値を使用
-        const baseProv = inputs.customerType === 'BtoC' ? 15 : 4;
+        const baseProv = inputs.customerType === 'BtoC' ? 15 : inputs.customerType === 'BtoB' ? 4 : 6;
         similarFallbackMonthly = scenarioKey === 'conservative' ? baseProv * 0.5 : scenarioKey === 'aggressive' ? baseProv * 1.6 : baseProv;
       }
     }
@@ -1114,10 +1067,13 @@
    */
   function simulateScenarioRevenue(inputs, scParams, scenarioKey, proposalBundle) {
     const sufficiency = proposalBundle.sufficiency;
-    const isInsufficient = sufficiency.status === 'insufficient_data' &&
+    const hasPrice = isNum(inputs.monthlyPrice);
+    const isInsufficient = !hasPrice || (
+      sufficiency.status === 'insufficient_data' &&
       !isNum(scParams.baseExternalMonthlyNewOverride) &&
       scParams.initialPipelineWins === 0 &&
-      scParams.existingAdoptionRate === 0;
+      scParams.existingAdoptionRate === 0
+    );
 
     const price = Math.max(0, Number(inputs.monthlyPrice) || 0);
 
@@ -1395,8 +1351,9 @@
       : 0;
     const totalMonthlyMarketingCost = otherMktCost + adBudget;
 
-    const price = Math.max(0, Number(inputs.monthlyPrice) || 0);
-    const unitMargin = price - variableCost;
+    const hasPrice = isNum(inputs.monthlyPrice);
+    const price = hasPrice ? Math.max(0, inputs.monthlyPrice) : null;
+    const unitMargin = hasPrice ? (price - variableCost) : null;
     const monthlyFixedPlusMkt = fixedCost + totalMonthlyMarketingCost;
 
     const targetPaybackMonths = isNum(inputs.targetPaybackMonths) && inputs.targetPaybackMonths >= 1
@@ -1409,9 +1366,12 @@
     let requiredAvgContractsForPayback = null;
     let requiredCumulativeRevenueForPayback = null;
     let unrecoverableUnitEconomics = false;
+    let priceMissingForPayback = false;
 
     if (hasCostInput) {
-      if (unitMargin <= 0) {
+      if (!hasPrice) {
+        priceMissingForPayback = true;
+      } else if (unitMargin <= 0) {
         unrecoverableUnitEconomics = true;
       } else {
         monthlyBreakevenContracts = monthlyFixedPlusMkt / unitMargin;
@@ -1490,6 +1450,7 @@
       targetAnnualRevenue: isNum(inputs.targetAnnualRevenue) ? inputs.targetAnnualRevenue : null,
       calcHorizon,
       unrecoverableUnitEconomics,
+      priceMissingForPayback,
       monthlyBreakevenContracts,
       requiredAvgContractsForPayback,
       requiredCumulativeRevenueForPayback,
@@ -1792,6 +1753,7 @@
     SCENARIO_KEYS,
     SCENARIO_META,
     BASIS_TYPES,
+    getCurrentYearMonth,
     getDefaultInputs,
     getBlankInputs,
     proposeConditions,

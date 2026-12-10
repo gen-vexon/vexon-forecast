@@ -1,11 +1,25 @@
 'use strict';
 
 (function () {
-  const STORAGE_KEY = 'vexon-forecast-v2';
-  const LEGACY_STORAGE_KEY = 'subscription-forecast-v1';
+  const STORAGE_KEY = 'vexon-forecast-v3';
+  const PREV_V2_STORAGE_KEY = 'vexon-forecast-v2';
+  const LEGACY_V1_STORAGE_KEY = 'subscription-forecast-v1';
 
   const Engine = window.VexonEngine;
   const BenchmarksLib = window.VexonBenchmarks;
+
+  const LEGACY_SAMPLE_NAME_HASH = 0x29c3e8cc;
+  const LEGACY_SAMPLE_MARKET_HASH = 0x895a1fab;
+  const LEGACY_SAMPLE_COMBO_HASH = 0xd2bf4dfc;
+
+  function fnv1aHash(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h >>> 0;
+  }
 
   const state = {
     inputs: Engine.getDefaultInputs(),
@@ -71,10 +85,10 @@
   // ---------------------------------------------------------
   function loadStateFromStorage() {
     try {
-      const rawV2 = localStorage.getItem(STORAGE_KEY);
-      if (rawV2) {
-        const parsed = JSON.parse(rawV2);
-        if (parsed && parsed.version === 2 && typeof parsed.inputs === 'object' && parsed.inputs !== null) {
+      const rawV3 = localStorage.getItem(STORAGE_KEY);
+      if (rawV3) {
+        const parsed = JSON.parse(rawV3);
+        if (parsed && parsed.version === 3 && typeof parsed.inputs === 'object' && parsed.inputs !== null) {
           const defaults = Engine.getDefaultInputs();
           const mergedInputs = { ...defaults };
           for (const k of Object.keys(defaults)) {
@@ -113,30 +127,112 @@
         }
       }
 
-      // 旧 v1 データが存在する場合、互換性のある基本項目のみ安全に移行し、非互換項目は初期化する
-      const rawV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
+      // 旧 v2 データが存在する場合：旧デフォルトサンプルは復元せず、利用者自身の入力のみ安全に引き継ぐ
+      const rawV2 = localStorage.getItem(PREV_V2_STORAGE_KEY);
+      if (rawV2) {
+        const parsed = JSON.parse(rawV2);
+        if (parsed && parsed.version === 2 && typeof parsed.inputs === 'object' && parsed.inputs !== null) {
+          const inp = parsed.inputs;
+          const nameH = fnv1aHash(String(inp.serviceName || '').trim());
+          const mktH = fnv1aHash(String(inp.totalMarketSize ?? ''));
+          const comboH = fnv1aHash([
+            inp.monthlyPrice,
+            inp.totalMarketSize,
+            inp.targetMarketSize,
+            inp.existingCustomers,
+            inp.fitExistingCustomers,
+            inp.salesLeadListSize,
+            inp.preInquiries,
+            inp.purchaseIntentCount,
+            inp.pilotCount,
+            inp.monthlySalesCalls,
+            inp.monthlyWebVisits,
+            inp.monthlyFreeTrials
+          ].join('|'));
+
+          const defaults = Engine.getDefaultInputs();
+
+          if (comboH === LEGACY_SAMPLE_COMBO_HASH) {
+            // 旧サンプルの数値が未変更の場合は初期化し、利用者が独自に入力したサービス名のみ保持
+            if (nameH !== LEGACY_SAMPLE_NAME_HASH && typeof inp.serviceName === 'string' && inp.serviceName.trim() !== '') {
+              defaults.serviceName = inp.serviceName.trim();
+            }
+            state.inputs = defaults;
+            state.manualOverrides = {};
+          } else {
+            // 利用者が数値を入力・変更していた場合は入力値・手動調整・費用設定を保持
+            const mergedInputs = { ...defaults };
+            for (const k of Object.keys(defaults)) {
+              if (Object.prototype.hasOwnProperty.call(inp, k)) {
+                mergedInputs[k] = inp[k];
+              }
+            }
+            if (!Array.isArray(mergedInputs.channels)) {
+              mergedInputs.channels = defaults.channels;
+            }
+            if (nameH === LEGACY_SAMPLE_NAME_HASH) {
+              mergedInputs.serviceName = '';
+              if (mktH === LEGACY_SAMPLE_MARKET_HASH) {
+                mergedInputs.totalMarketSize = null;
+              }
+            }
+            state.inputs = mergedInputs;
+
+            if (parsed.costSettings && typeof parsed.costSettings === 'object') {
+              for (const ck of [
+                'initialInvestment',
+                'monthlyFixedCost',
+                'monthlyVariableCost',
+                'monthlyMarketingCost',
+                'includeAdBudgetInCost',
+                'targetPaybackMonths',
+                'targetAnnualRevenue'
+              ]) {
+                if (Object.prototype.hasOwnProperty.call(parsed.costSettings, ck)) {
+                  state.inputs[ck] = parsed.costSettings[ck];
+                }
+              }
+            }
+            if (parsed.manualOverrides && typeof parsed.manualOverrides === 'object') {
+              state.manualOverrides = parsed.manualOverrides;
+            }
+            if (parsed.ui && typeof parsed.ui === 'object') {
+              state.ui = { ...state.ui, ...parsed.ui };
+            }
+          }
+          return;
+        }
+      }
+
+      // 旧 v1 データが存在する場合：旧デフォルトそのままは復元せず、利用者変更分のみ引き継ぐ
+      const rawV1 = localStorage.getItem(LEGACY_V1_STORAGE_KEY);
       if (rawV1) {
         const old = JSON.parse(rawV1);
         if (old && typeof old === 'object') {
-          const defaults = Engine.getDefaultInputs();
-          if (typeof old.name === 'string' && old.name.trim() !== '') {
-            defaults.serviceName = old.name.trim();
+          const isUnmodifiedV1Default =
+            !old.name &&
+            String(old.price) === '6000' &&
+            String(old.initial) === '0' &&
+            String(old.market) === '20000';
+          if (!isUnmodifiedV1Default) {
+            const defaults = Engine.getDefaultInputs();
+            if (typeof old.name === 'string' && old.name.trim() !== '') {
+              defaults.serviceName = old.name.trim();
+            }
+            if (typeof old.start === 'string' && /^\d{4}-\d{2}$/.test(old.start)) {
+              defaults.startMonth = old.start;
+            }
+            if (old.price !== undefined && Number.isFinite(Number(old.price)) && Number(old.price) >= 0) {
+              defaults.monthlyPrice = Number(old.price);
+            }
+            if (old.initial !== undefined && Number.isFinite(Number(old.initial)) && Number(old.initial) >= 0) {
+              defaults.initialContracts = Number(old.initial);
+            }
+            if (old.market !== undefined && Number.isFinite(Number(old.market)) && Number(old.market) > 0) {
+              defaults.totalMarketSize = Number(old.market);
+            }
+            state.inputs = defaults;
           }
-          if (typeof old.start === 'string' && /^\d{4}-\d{2}$/.test(old.start)) {
-            defaults.startMonth = old.start;
-          }
-          if (old.price !== undefined && Number.isFinite(Number(old.price)) && Number(old.price) >= 0) {
-            defaults.monthlyPrice = Number(old.price);
-          }
-          if (old.initial !== undefined && Number.isFinite(Number(old.initial)) && Number(old.initial) >= 0) {
-            defaults.initialContracts = Number(old.initial);
-          }
-          if (old.market !== undefined && Number.isFinite(Number(old.market)) && Number(old.market) > 0) {
-            defaults.totalMarketSize = Number(old.market);
-          }
-          state.inputs = defaults;
-          // 旧設定を新構造で保存し移行完了とする
-          localStorage.removeItem(LEGACY_STORAGE_KEY);
         }
       }
     } catch (_) {
@@ -155,7 +251,7 @@
         }
       }
       const payload = {
-        version: 2,
+        version: 3,
         savedAt: new Date().toISOString(),
         inputs: state.inputs,
         autoEstimatedConditions: autoEstimated,
@@ -185,7 +281,15 @@
       const key = el.getAttribute('data-field');
       const val = state.inputs[key];
       if (el.tagName === 'SELECT') {
-        el.value = val === null || val === undefined ? 'unknown' : String(val);
+        const strVal = val === null || val === undefined ? '' : String(val);
+        const opts = Array.from(el.options);
+        if (opts.some((o) => o.value === strVal)) {
+          el.value = strVal;
+        } else if (opts.some((o) => o.value === 'unknown')) {
+          el.value = 'unknown';
+        } else if (opts.length > 0) {
+          el.value = opts[0].value;
+        }
       } else if (el.getAttribute('data-num') === 'optional') {
         el.value = isNum(val) ? String(val) : '';
       } else if (el.getAttribute('data-num') === 'required') {
@@ -329,7 +433,7 @@
           <div class="field-grid">
             <label class="field">
               <span class="field-label">年間開催・出展回数（回/年）</span>
-              <input type="number" data-cond-field="annualSeminars" min="0" step="1" placeholder="未入力（例：4）" value="${isNum(state.inputs.annualSeminars) ? state.inputs.annualSeminars : ''}">
+              <input type="number" data-cond-field="annualSeminars" min="0" step="1" placeholder="未入力" value="${isNum(state.inputs.annualSeminars) ? state.inputs.annualSeminars : ''}">
             </label>
             <label class="field">
               <span class="field-label">1回あたり獲得見込リード・名刺数（件/回・任意）</span>
@@ -377,7 +481,9 @@
 
   function updateCategorySummaryPills(result) {
     const inp = state.inputs;
-    $('meta-cat-a').textContent = `— 月額 ${fmtInt(inp.monthlyPrice)}円 / ${inp.customerType}`;
+    const priceMeta = isNum(inp.monthlyPrice) ? `月額 ${fmtInt(inp.monthlyPrice)}円` : '月額料金未入力';
+    const typeMeta = inp.customerType ? inp.customerType : '顧客属性未選択';
+    $('meta-cat-a').textContent = `— ${priceMeta} / ${typeMeta}`;
     $('meta-cat-b').textContent = isNum(inp.totalMarketSize)
       ? `— 総市場 ${fmtInt(inp.totalMarketSize)}件${isNum(inp.targetMarketSize) ? `（販売対象 ${fmtInt(inp.targetMarketSize)}件）` : ''}`
       : (isNum(inp.targetMarketSize) ? `— 販売対象 ${fmtInt(inp.targetMarketSize)}件` : '— 市場規模未設定');
@@ -438,20 +544,30 @@
     if (!el) return;
 
     if (suf.status === 'insufficient_data') {
-      el.innerHTML = `
-        <div class="banner banner-warn">
-          <div>
-            <strong>【情報不足による推定不能】</strong> ${escapeHtml(suf.message)}
+      if (suf.missingPrice) {
+        el.innerHTML = `
+          <div class="banner banner-info">
+            <div>
+              <strong>【予測を開始するには】</strong> ${escapeHtml(suf.message)}
+            </div>
           </div>
-          <button type="button" class="btn-primary btn-sm" id="btn-adopt-provisional">参考条件（暫定仮説）を採用して試算する</button>
-        </div>
-      `;
-      const btn = $('btn-adopt-provisional');
-      if (btn) {
-        btn.onclick = () => {
-          state.inputs.adoptProvisionalFallback = true;
-          recalculateAndRender({ preserveCondInputs: false });
-        };
+        `;
+      } else {
+        el.innerHTML = `
+          <div class="banner banner-warn">
+            <div>
+              <strong>【情報不足による推定不能】</strong> ${escapeHtml(suf.message)}
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="btn-adopt-provisional">参考条件（暫定仮説）を採用して試算する</button>
+          </div>
+        `;
+        const btn = $('btn-adopt-provisional');
+        if (btn) {
+          btn.onclick = () => {
+            state.inputs.adoptProvisionalFallback = true;
+            recalculateAndRender({ preserveCondInputs: false });
+          };
+        }
       }
     } else if (suf.status === 'provisional_adopted') {
       el.innerHTML = `
@@ -776,7 +892,7 @@
       svg.innerHTML = `
         <rect x="0" y="0" width="1040" height="350" fill="#f8fafc"/>
         <text x="520" y="175" text-anchor="middle" font-size="14" fill="#64748b">
-          基礎情報が未入力（推定不能状態）のため、売上グラフを確定表示していません。事業情報を入力するか暫定仮説を採用してください。
+          月額利用料金および顧客獲得に関する事業情報を入力すると、予測結果が表示されます。
         </text>
       `;
       svg.onmousemove = null;
@@ -973,7 +1089,7 @@
     if (!tbl) return;
 
     if (result.scenarios.standard.isInsufficient) {
-      tbl.innerHTML = `<tbody><tr><td style="text-align:center;padding:18px;color:var(--text-muted);">情報不足による推定不能状態のため、年次集計は未確定です。</td></tr></tbody>`;
+      tbl.innerHTML = `<tbody><tr><td style="text-align:center;padding:18px;color:var(--text-muted);">月額利用料金および顧客獲得に関する事業情報を入力すると、年次集計が表示されます。</td></tr></tbody>`;
       return;
     }
 
@@ -1057,7 +1173,7 @@
     const hasCost = result.financials.hasCostInput;
 
     if (scRes.isInsufficient) {
-      tbl.innerHTML = `<tbody><tr><td style="text-align:center;padding:18px;color:var(--text-muted);">情報不足による推定不能状態のため、月次明細は未確定です。</td></tr></tbody>`;
+      tbl.innerHTML = `<tbody><tr><td style="text-align:center;padding:18px;color:var(--text-muted);">月額利用料金および顧客獲得に関する事業情報を入力すると、月次明細が表示されます。</td></tr></tbody>`;
       return;
     }
 
@@ -1142,7 +1258,13 @@
       : '予測期間（36か月）';
 
     let unitWarningHtml = '';
-    if (fin.unrecoverableUnitEconomics) {
+    if (fin.priceMissingForPayback) {
+      unitWarningHtml = `
+        <div class="banner banner-info">
+          <div>損益分岐契約数および投資回収時期を算出するには、「A. 基本情報」の月額利用料金を入力してください。</div>
+        </div>
+      `;
+    } else if (fin.unrecoverableUnitEconomics) {
       unitWarningHtml = `
         <div class="banner banner-danger">
           <div>
@@ -1153,22 +1275,22 @@
       `;
     }
 
-    // 目標から逆算した必要契約数・必要売上（予測値とは明確に区別）
+    const calcReady = !fin.priceMissingForPayback && !fin.unrecoverableUnitEconomics;
     const kpiBoxes = `
       <div class="kpi-box-grid">
         <div class="kpi-box">
           <div class="kpi-label">月次損益分岐契約数（単月黒字ライン）</div>
-          <div class="kpi-val">${fin.unrecoverableUnitEconomics ? '回収不能（単価≦変動費）' : fmtDec1(fin.monthlyBreakevenContracts) + ' 件'}</div>
-          <div class="kpi-sub">月固定費・マーケ費計 ${fmtMoney(cb.monthlyFixedPlusMkt)} ÷ 1契約粗利 ${fmtMoney(cb.unitMargin)}</div>
+          <div class="kpi-val">${fin.priceMissingForPayback ? '単価未入力' : (fin.unrecoverableUnitEconomics ? '回収不能（単価≦変動費）' : fmtDec1(fin.monthlyBreakevenContracts) + ' 件')}</div>
+          <div class="kpi-sub">${fin.priceMissingForPayback ? '月額利用料金の入力後に算出されます' : `月固定費・マーケ費計 ${fmtMoney(cb.monthlyFixedPlusMkt)} ÷ 1契約粗利 ${fmtMoney(cb.unitMargin)}`}</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">【逆算】投資回収に必要な平均有効契約数</div>
-          <div class="kpi-val">${fin.unrecoverableUnitEconomics ? '算出不可' : fmtDec1(fin.requiredAvgContractsForPayback) + ' 件/月'}</div>
+          <div class="kpi-val">${!calcReady ? '算出不可' : fmtDec1(fin.requiredAvgContractsForPayback) + ' 件/月'}</div>
           <div class="kpi-sub">${horizonLabel}で初期投資 ${fmtMoney(cb.initialInvestment)} を回収する逆算値（※予測値ではありません）</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-label">【逆算】投資回収に必要な累計売上</div>
-          <div class="kpi-val">${fin.unrecoverableUnitEconomics ? '算出不可' : fmtMoney(fin.requiredCumulativeRevenueForPayback)}</div>
+          <div class="kpi-val">${!calcReady ? '算出不可' : fmtMoney(fin.requiredCumulativeRevenueForPayback)}</div>
           <div class="kpi-sub">${horizonLabel}での必要累計売上高（逆算値）</div>
         </div>
       </div>
@@ -1400,7 +1522,7 @@
             scRes.label,
             m.index,
             m.month,
-            Number(res.inputs.monthlyPrice) || 0,
+            isNum(res.inputs.monthlyPrice) ? res.inputs.monthlyPrice : '未入力',
             '推定不能',
             '推定不能',
             '推定不能',
@@ -1445,7 +1567,7 @@
       }
     }
 
-    triggerCsvDownload('vexon-forecast-monthly.csv', rows);
+    triggerCsvDownload('subscription-forecast-monthly.csv', rows);
   }
 
   function downloadConditionsCsv() {
@@ -1476,11 +1598,11 @@
     const inputEntries = [
       ['A.基本情報', 'サービス名', inp.serviceName || '（未入力）'],
       ['A.基本情報', '販売開始年月', inp.startMonth],
-      ['A.基本情報', '月額利用料金（税抜・円）', inp.monthlyPrice],
+      ['A.基本情報', '月額利用料金（税抜・円）', optVal(inp.monthlyPrice, '円')],
       ['A.基本情報', '初期有効契約数（件）', inp.initialContracts],
-      ['A.基本情報', '顧客属性', inp.customerType],
-      ['A.基本情報', '対象顧客規模', inp.customerScale],
-      ['A.基本情報', '課金単位', inp.billingUnit],
+      ['A.基本情報', '顧客属性', inp.customerType || '未選択'],
+      ['A.基本情報', '対象顧客規模', inp.customerScale || '未選択・不明'],
+      ['A.基本情報', '課金単位', inp.billingUnit || '未選択'],
       ['A.基本情報', '無料体験の有無 / 期間', `${inp.hasFreeTrial} / ${inp.freeTrialPeriod}`],
       ['A.基本情報', '最低契約期間（か月）', inp.minContractMonths],
       ['B.市場環境', '対象市場の総顧客数', optVal(inp.totalMarketSize, '件')],
@@ -1580,7 +1702,7 @@
       ]);
     }
 
-    triggerCsvDownload('vexon-forecast-conditions.csv', rows);
+    triggerCsvDownload('subscription-forecast-conditions.csv', rows);
   }
 
   function round2(v) {
@@ -1675,17 +1797,7 @@
       });
     }
 
-    // 参考コスト例・クリアボタン
-    $('btn-fill-sample-cost').onclick = () => {
-      state.inputs.initialInvestment = 3600000;
-      state.inputs.monthlyFixedCost = 280000;
-      state.inputs.monthlyVariableCost = 400;
-      state.inputs.monthlyMarketingCost = 50000;
-      state.inputs.targetPaybackMonths = 24;
-      syncFormFromState();
-      recalculateAndRender({ preserveCondInputs: false });
-    };
-
+    // 費用クリアボタン
     $('btn-clear-cost').onclick = () => {
       state.inputs.initialInvestment = null;
       state.inputs.monthlyFixedCost = null;
@@ -1710,19 +1822,10 @@
       recalculateAndRender({ preserveCondInputs: false });
     };
 
-    // 初期サンプルに戻す / 白紙から入力
-    $('btn-reset-sample').onclick = () => {
-      if (confirm('入力内容と手動調整をすべてリセットし、初期サンプル（訪問スケジュール管理アプリ）に戻しますか？')) {
+    // 入力の初期化
+    $('btn-reset').onclick = () => {
+      if (confirm('入力内容と手動調整をすべて初期状態（空欄）にリセットしますか？')) {
         state.inputs = Engine.getDefaultInputs();
-        state.manualOverrides = {};
-        syncFormFromState();
-        recalculateAndRender({ preserveCondInputs: false });
-      }
-    };
-
-    $('btn-blank').onclick = () => {
-      if (confirm('すべての任意項目を空欄（新規サービス入力用）に初期化しますか？')) {
-        state.inputs = Engine.getBlankInputs();
         state.manualOverrides = {};
         syncFormFromState();
         recalculateAndRender({ preserveCondInputs: false });

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * vexon-forecast 公開統計・ベンチマークおよび暫定仮説定義
+ * サブスクリプション売上予測 公開統計・ベンチマークおよび暫定仮説定義
  *
  * 原則:
  * 1. 実在が確認された公開調査・学術文献のみを「外部統計」として登録する。
@@ -19,19 +19,6 @@
   };
 
   const BENCHMARKS = {
-    nursing_station_market: {
-      id: 'nursing_station_market',
-      name: '全国の稼働訪問看護ステーション数（初期入力例の市場規模）',
-      valueOrRange: '稼働数 20,051か所（指定数 20,568か所、前年比 +6.9%）',
-      sourceName: '一般社団法人全国訪問看護事業協会「令和8年度 訪問看護ステーション数 調査結果」',
-      sourceUrl: 'https://www.zenhokan.or.jp/new/topic/basic/',
-      surveyPeriod: '2026年（令和8年）4月1日現在',
-      surveyTarget: '日本全国の訪問看護ステーション（都道府県別稼働・指定状況調査）',
-      definition: '介護保険・医療保険に基づき指定を受け、調査時点で休止中を除き現に稼働している訪問看護ステーション数。',
-      notes: '初期入力例（訪問スケジュール管理アプリ）の対象市場総顧客数として使用。実際の販売対象数は地域・法人規模・既存システム導入状況により絞られる。',
-      basisType: BASIS_TYPES.STATISTICS
-    },
-
     recurly_churn_b2b_b2c: {
       id: 'recurly_churn_b2b_b2c',
       name: 'BtoB / BtoC サブスクリプション月間顧客解約率ベンチマーク',
@@ -168,14 +155,20 @@
    * （ChartMogul ARPA帯別傾向 + Recurly BtoB/BtoC統計を統合）
    */
   function getBaselineMonthlyChurn(customerType, monthlyPrice, customerScale) {
-    const price = Number(monthlyPrice) || 0;
-    let standard = 3.2;
-    let conservative = 4.8;
-    let aggressive = 2.0;
-    let priceTierLabel = '中価格帯';
+    const hasPrice = typeof monthlyPrice === 'number' && Number.isFinite(monthlyPrice);
+    const price = hasPrice ? monthlyPrice : 0;
+    let standard = 3.5;
+    let conservative = 5.2;
+    let aggressive = 2.2;
+    let priceTierLabel = 'サブスクリプション全般基準';
 
     if (customerType === 'BtoC') {
-      if (price < 1500) {
+      if (!hasPrice) {
+        standard = 5.6;
+        conservative = 7.8;
+        aggressive = 3.8;
+        priceTierLabel = 'BtoC 標準基準（単価未入力）';
+      } else if (price < 1500) {
         standard = 6.5;
         conservative = 9.0;
         aggressive = 4.5;
@@ -191,9 +184,13 @@
         aggressive = 3.0;
         priceTierLabel = 'BtoC 高単価帯（5,000円以上）';
       }
-    } else {
-      // BtoB
-      if (price < 4000) {
+    } else if (customerType === 'BtoB') {
+      if (!hasPrice) {
+        standard = 3.2;
+        conservative = 4.8;
+        aggressive = 2.0;
+        priceTierLabel = 'BtoB 標準基準（単価未入力）';
+      } else if (price < 4000) {
         standard = 4.5;
         conservative = 6.5;
         aggressive = 3.0;
@@ -225,6 +222,13 @@
         conservative *= 1.15;
         aggressive *= 1.15;
       }
+    } else {
+      standard = 3.5;
+      conservative = 5.2;
+      aggressive = 2.2;
+      priceTierLabel = hasPrice
+        ? 'サブスクリプション全般基準（顧客属性未選択）'
+        : 'サブスクリプション全般基準（顧客属性・単価未入力）';
     }
 
     return {

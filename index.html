@@ -4,7 +4,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>vexon-forecast｜サブスクリプションサービス売上予測支援ツール</title>
+    <meta name="description" content="月額制サービスの事業情報や市場環境から予測条件を推定し、将来の売上・契約数・投資回収時期をシミュレーションします。">
+    <title>サブスクリプション売上予測</title>
     <link rel="stylesheet" href="./style.css">
 </head>
 
@@ -13,14 +14,12 @@
         <header class="app-header">
             <div>
                 <div class="brand-title">
-                    <h1>vexon-forecast</h1>
-                    <span class="brand-tag">新規サブスクリプション売上予測支援</span>
+                    <h1>サブスクリプション売上予測</h1>
                 </div>
-                <p class="brand-sub">事業の実態・顧客基盤・公開統計から予測条件と根拠を提案し、36か月×3シナリオを試算します（外部送信なし・ブラウザ内保存）</p>
+                <p class="brand-sub">月額制サービスの事業情報や市場環境から予測条件を推定し、将来の売上・契約数・投資回収時期をシミュレーションします。</p>
             </div>
             <div class="header-actions">
-                <button type="button" id="btn-blank">白紙から入力</button>
-                <button type="button" id="btn-reset-sample">初期サンプルに戻す</button>
+                <button type="button" id="btn-reset">入力を初期化</button>
                 <button type="button" id="btn-csv-conditions">予測条件CSV</button>
                 <button type="button" class="btn-primary" id="btn-csv-monthly">月次予測CSV</button>
             </div>
@@ -58,7 +57,7 @@
                     <div class="field-grid">
                         <label class="field span-2">
                             <span class="field-label">サービス名</span>
-                            <input type="text" data-field="serviceName" maxlength="100" placeholder="サービス名">
+                            <input type="text" data-field="serviceName" maxlength="100" placeholder="未入力（任意）">
                         </label>
                         <label class="field">
                             <span class="field-label">販売開始年月</span>
@@ -66,8 +65,8 @@
                         </label>
                         <label class="field">
                             <span class="field-label">月額利用料金（税抜・円）</span>
-                            <input type="number" data-field="monthlyPrice" data-num="required" min="0" max="100000000"
-                                step="100">
+                            <input type="number" data-field="monthlyPrice" data-num="optional" min="0" max="100000000"
+                                step="100" placeholder="未入力">
                         </label>
                         <label class="field">
                             <span class="field-label">初期有効契約数（件）</span>
@@ -77,6 +76,7 @@
                         <label class="field">
                             <span class="field-label">顧客属性</span>
                             <select data-field="customerType">
+                                <option value="">未選択</option>
                                 <option value="BtoB">BtoB（法人・事業者向け）</option>
                                 <option value="BtoC">BtoC（個人消費者向け）</option>
                             </select>
@@ -84,15 +84,17 @@
                         <label class="field">
                             <span class="field-label">対象顧客規模</span>
                             <select data-field="customerScale">
+                                <option value="">未選択・不明</option>
                                 <option value="individual">個人・個人事業主</option>
-                                <option value="small">小規模事業者（〜20名規模）</option>
-                                <option value="smb">中小企業（20〜300名規模）</option>
+                                <option value="small">小規模事業者</option>
+                                <option value="smb">中小企業</option>
                                 <option value="enterprise">大企業・中堅以上</option>
                             </select>
                         </label>
                         <label class="field">
                             <span class="field-label">課金単位</span>
                             <select data-field="billingUnit">
+                                <option value="">未選択</option>
                                 <option value="individual">個人・ID単位</option>
                                 <option value="facility">施設・店舗・拠点単位</option>
                                 <option value="corp">法人・アカウント単位</option>
@@ -242,7 +244,7 @@
                             <span class="field-label">対象市場の総顧客数（件）</span>
                             <input type="number" data-field="totalMarketSize" data-num="optional" min="0" step="1"
                                 placeholder="未入力（不明でも予測可）">
-                            <span class="field-hint">初期例 20,051件：全国訪問看護事業協会調査（2026年4月1日現在 稼働ステーション数）</span>
+                            <span class="field-hint">市場全体の潜在顧客数（不明な場合は空欄）</span>
                         </label>
                         <label class="field">
                             <span class="field-label">実際に販売対象となり得る顧客数（件）</span>
@@ -483,7 +485,6 @@
                         style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
                         <span class="field-hint">※原価・目標投資回収期間・目標年間売上を変更しても、売上予測値（契約数・MRR）は一切引き上げ・引き下げされません。</span>
                         <div style="display:flex;gap:6px;">
-                            <button type="button" class="btn-sm" id="btn-fill-sample-cost">参考コスト例を入力</button>
                             <button type="button" class="btn-sm" id="btn-clear-cost">費用入力をクリア</button>
                         </div>
                     </div>
@@ -512,7 +513,7 @@
                         <label class="field">
                             <span class="field-label">目標投資回収期間（か月）</span>
                             <input type="number" data-field="targetPaybackMonths" data-num="optional" min="1" max="120"
-                                step="1" placeholder="例：24">
+                                step="1" placeholder="未入力">
                         </label>
                         <label class="field">
                             <span class="field-label">目標年間売上（参考比較用・円/年）</span>
